@@ -1,4 +1,5 @@
 import type { GraphicsQuality } from "../../types/arcade";
+import { activeProfile } from "../../engine/profileStorage";
 import type { ClientMessage, Controls, HudState, MeshMessage, Mode, PlayerAction, Pose, ServerMessage } from "./protocol";
 import { BuildBloxRenderer } from "./renderer";
 import { readWorld, writeWorld } from "./storage";
@@ -42,6 +43,7 @@ export class BuildBloxClient {
   private frameCount = 0;
   private sampleAt = performance.now();
   private saveKey: string;
+  private profile = { userId: activeProfile(), notify: true };
   private hooks: Hooks;
   private pendingSave: (() => void) | undefined;
   private quality: GraphicsQuality;
@@ -61,7 +63,7 @@ export class BuildBloxClient {
     this.mesh.onerror = () => this.hooks.onError("The terrain renderer stopped. Reopen your world to continue.");
     this.attach();
     this.frame = requestAnimationFrame(this.render);
-    void readWorld(this.saveKey).catch(() => {
+    void readWorld(this.saveKey, this.profile).catch(() => {
       if (!this.disposed) this.hooks.onSave(false);
       return undefined;
     }).then((saved) => {
@@ -154,7 +156,7 @@ export class BuildBloxClient {
     if (message.type === "save") {
       const done = this.pendingSave;
       this.pendingSave = undefined;
-      void writeWorld(this.saveKey, message.data).then(
+      void writeWorld(this.saveKey, message.data, this.profile).then(
         () => { if (!this.disposed) this.hooks.onSave(true); },
         () => { if (!this.disposed) this.hooks.onSave(false); },
       ).then(done);

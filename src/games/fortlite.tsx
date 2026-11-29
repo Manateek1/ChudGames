@@ -1,3 +1,4 @@
+import { readProfileText, writeProfileText } from "../engine/profileStorage";
 import { useEffect, useRef, useState } from "react";
 import type { GameComponentProps } from "../types/arcade";
 import { FortLiteGame } from "./fortliteRuntime/game";
@@ -38,7 +39,7 @@ export const FortLite = ({
     if (typeof window === "undefined") {
       return true;
     }
-    return window.localStorage.getItem(FULLSCREEN_HINT_KEY) !== "true";
+    return readProfileText(FULLSCREEN_HINT_KEY) !== "true";
   });
   const fullscreenSupported = typeof document !== "undefined" && document.fullscreenEnabled;
 
@@ -60,7 +61,7 @@ export const FortLite = ({
 
   const [playerName, setPlayerName] = useState(() => {
     if (typeof window === "undefined") return "Player";
-    return window.localStorage.getItem(SAVED_NAME_KEY) || `Operator_${Math.floor(100 + Math.random() * 900)}`;
+    return readProfileText(SAVED_NAME_KEY) || `Operator_${Math.floor(100 + Math.random() * 900)}`;
   });
 
   const [joinCode, setJoinCode] = useState(() => {
@@ -168,7 +169,7 @@ export const FortLite = ({
 
     const timer = window.setTimeout(() => {
       setShowFullscreenHint(false);
-      window.localStorage.setItem(FULLSCREEN_HINT_KEY, "true");
+      writeProfileText(FULLSCREEN_HINT_KEY, "true");
     }, 3000);
 
     return () => window.clearTimeout(timer);
@@ -298,14 +299,14 @@ export const FortLite = ({
   const dismissFullscreenHint = (): void => {
     setShowFullscreenHint(false);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(FULLSCREEN_HINT_KEY, "true");
+      writeProfileText(FULLSCREEN_HINT_KEY, "true");
     }
   };
 
   const handleNameChange = (val: string): void => {
     setPlayerName(val);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(SAVED_NAME_KEY, val);
+      writeProfileText(SAVED_NAME_KEY, val);
     }
   };
 

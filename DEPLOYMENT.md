@@ -2,6 +2,12 @@
 
 This guide details how to deploy FortLite's real join-code multiplayer architecture to production.
 
+## ChudGames cloud saves
+
+The arcade uses the `chudgames_saves` table and migration in `supabase/migrations`. The frontend only needs the project URL and publishable key. The Supabase Google provider must allow the exact ChudGames callback, `https://chudgames.vercel.app/?chudgames_auth=1`. Leave the project's existing Site URL and other redirect URLs in place.
+
+After verifying that Supabase returns to ChudGames, set `VITE_SUPABASE_AUTH_ENABLED=true` and rebuild. To test a local launch, set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_SUPABASE_AUTH_ENABLED=true` in `.env.local`. A real local Google callback also needs its own allowlisted URL. Guest play remains available without Supabase configuration.
+
 ---
 
 ## 1. Architecture Overview

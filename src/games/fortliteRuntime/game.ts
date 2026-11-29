@@ -1,3 +1,4 @@
+import { readProfileText, writeProfileText } from "../../engine/profileStorage";
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { findOpenLootPoint, getFieldWeaponPoints } from './lootDistribution';
@@ -304,7 +305,7 @@ export class FortLiteGame {
         this.helpVisible = !this.helpVisible;
         this.hud.toggleHelp(this.helpVisible);
         if (!this.helpVisible && typeof window !== 'undefined') {
-          window.localStorage.setItem('fortlite_guide_dismissed', 'true');
+          writeProfileText('fortlite_guide_dismissed', 'true');
         }
       }
       return;
@@ -479,12 +480,12 @@ export class FortLiteGame {
     this.hud.setHelpToggleHandler((visible) => {
       this.helpVisible = visible;
       if (!visible && typeof window !== 'undefined') {
-        window.localStorage.setItem('fortlite_guide_dismissed', 'true');
+        writeProfileText('fortlite_guide_dismissed', 'true');
       }
     });
 
     // First-match check: show controls guide if not previously dismissed
-    if (typeof window !== 'undefined' && window.localStorage.getItem('fortlite_guide_dismissed') !== 'true') {
+    if (typeof window !== 'undefined' && readProfileText('fortlite_guide_dismissed') !== 'true') {
       this.helpVisible = true;
       this.hud.toggleHelp(true);
     }

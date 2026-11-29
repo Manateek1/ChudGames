@@ -1,20 +1,25 @@
 import type { BlockEdit, Realm, SaveData } from "./protocol";
+import { activeProfile, notifyProfileWrite, profileKey } from "../../engine/profileStorage";
 
 const realms: Realm[] = ["surface", "underdeep", "skyreach"];
 const regionWidth = 32 * 16;
 const writes = new Map<string, Promise<void>>();
-let database: Promise<IDBDatabase> | undefined;
+const databases = new Map<string, Promise<IDBDatabase>>();
 
-function openDatabase(): Promise<IDBDatabase> {
-  database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("chudgames-buildblox", 1);
+function openDatabase(userId: string | undefined): Promise<IDBDatabase> {
+  const name = profileKey("chudgames-buildblox", userId);
+  const existing = databases.get(name);
+  if (existing) return existing;
+  const database = new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
     request.onupgradeneeded = () => request.result.createObjectStore("worlds");
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   }).catch((error: unknown) => {
-    database = undefined;
+    databases.delete(name);
     throw error;
   });
+  databases.set(name, database);
   return database;
 }
 
@@ -65,9 +70,9 @@ export function decodeRegions(packets: RegionPacket[]): SaveData["realms"] {
   return edits;
 }
 
-export async function readWorld(key: string): Promise<SaveData | undefined> {
-  await writes.get(key)?.catch(() => undefined);
-  const db = await openDatabase();
+export async function readWorld(key: string, profile = { userId: activeProfile() }): Promise<SaveData | undefined> {
+  await writes.get(profileKey(key, profile.userId))?.catch(() => undefined);
+  const db = await openDatabase(profile.userId);
   const record = await new Promise<StoredWorld | undefined>((resolve, reject) => {
     const request = db.transaction("worlds", "readonly").objectStore("worlds").get(key);
     request.onsuccess = () => resolve(request.result);
@@ -79,10 +84,11 @@ export async function readWorld(key: string): Promise<SaveData | undefined> {
   }
 }
 
-export function writeWorld(key: string, world: SaveData): Promise<void> {
-  const previous = writes.get(key);
+export function writeWorld(key: string, world: SaveData, profile = { userId: activeProfile(), notify: true }): Promise<void> {
+  const storageKey = profileKey(key, profile.userId);
+  const previous = writes.get(storageKey);
   const write = (previous?.catch(() => undefined) ?? Promise.resolve()).then(async () => {
-    const db = await openDatabase();
+    const db = await openDatabase(profile.userId);
     const { realms: edits, ...data } = world;
     const record: StoredWorld = { ...data, regions: encodeRegions(edits) };
     await new Promise<void>((resolve, reject) => {
@@ -92,16 +98,19 @@ export function writeWorld(key: string, world: SaveData): Promise<void> {
       transaction.onabort = transaction.onerror = () => reject(transaction.error);
     });
   });
-  writes.set(key, write);
+  writes.set(storageKey, write);
   const clear = (): void => {
-    if (writes.get(key) === write) writes.delete(key);
+    if (writes.get(storageKey) === write) writes.delete(storageKey);
   };
-  void write.then(clear, clear);
+  void write.then(() => {
+    clear();
+    if (profile.notify) notifyProfileWrite(profile.userId, `legacy/${key}`);
+  }, clear);
   return write;
 }
 
-export async function legacyWorldKeys(): Promise<string[]> {
-  const db = await openDatabase();
+export async function legacyWorldKeys(profile = { userId: activeProfile() }): Promise<string[]> {
+  const db = await openDatabase(profile.userId);
   return new Promise((resolve,reject)=>{
     const request=db.transaction("worlds").objectStore("worlds").getAllKeys();
     request.onsuccess=()=>resolve(request.result.filter((key):key is string=>typeof key==="string"));

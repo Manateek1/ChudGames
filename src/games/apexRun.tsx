@@ -268,6 +268,7 @@ export const ApexRun = (props: GameComponentProps): React.JSX.Element => {
                   {apexCourses.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
                 </select>
               </label>
+              <p className="apex-menu-description">Course best {formatTime(hud.best)}</p>
               <button className="apex-primary" onClick={start}>
                 DRIVE NOW <span aria-hidden="true">↗</span>
               </button>

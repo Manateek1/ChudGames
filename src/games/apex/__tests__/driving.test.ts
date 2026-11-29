@@ -122,30 +122,26 @@ describe("Solstice Pass racing", () => {
     expect(r.resets).toBe(1);
     expect(r.distance).toBeCloseTo(TRACK_LENGTH / 8);
   });
-  it("stores a validated personal best per difficulty and rejects corrupted ghosts", () => {
+  it("keeps the fastest car's ghost and rejects corrupted legacy ghosts", () => {
     localStorage.clear();
+    localStorage.setItem(`apex:${TRACK_VERSION}:normal:ridge-rs`, JSON.stringify({ time: 92, frames: [] }));
+    localStorage.setItem(`apex:${TRACK_VERSION}:normal:vento-gt`, JSON.stringify({
+      time: 80, frames: [[1, 0, 0, 0, 0], [0, 0, 0, 0, 0]],
+    }));
+    expect(loadBest()).toMatchObject({ time: 92, carId: "ridge-rs" });
+    expect(saveBest({ time: 100, frames: [], carId: "solstice-gt" })).toBe(true);
+    expect(loadBest()).toMatchObject({ time: 92, carId: "ridge-rs" });
     expect(
-      saveBest("normal", {
-        time: 100,
+      saveBest({
+        time: 90,
+        carId: "vento-gt",
         frames: [
           [0, 0, 28, 0, 0],
           [1, 0, 28, 10, 0],
         ],
       }),
     ).toBe(true);
-    expect(loadBest("normal")?.time).toBe(100);
-    expect(loadBest("hard")).toBeNull();
-    localStorage.setItem(
-      `apex:${TRACK_VERSION}:normal`,
-      JSON.stringify({
-        time: 100,
-        frames: [
-          [1, 0, 0, 0, 0],
-          [0, 0, 0, 0, 0],
-        ],
-      }),
-    );
-    expect(loadBest("normal")).toBeNull();
+    expect(loadBest()).toMatchObject({ time: 90, carId: "vento-gt" });
   });
   it("formats race time across minute boundaries", () => {
     expect(formatTime(61.234)).toBe("1:01.234");
@@ -188,10 +184,10 @@ describe("Whitecap Summit and Breakwater Coast", () => {
 
   it("keeps the original best and two new ghosts in separate storage", () => {
     localStorage.clear();
-    saveBest("normal", { time: 132, frames: [] });
-    saveBest("normal", { time: 122, frames: [] }, getApexTrack("whitecap").version);
-    expect(loadBest("normal")?.time).toBe(132);
-    expect(loadBest("normal", getApexTrack("whitecap").version)?.time).toBe(122);
-    expect(loadBest("normal", getApexTrack("breakwater").version)).toBeNull();
+    saveBest({ time: 132, frames: [] });
+    saveBest({ time: 122, frames: [] }, getApexTrack("whitecap").version);
+    expect(loadBest()?.time).toBe(132);
+    expect(loadBest(getApexTrack("whitecap").version)?.time).toBe(122);
+    expect(loadBest(getApexTrack("breakwater").version)).toBeNull();
   });
 });
