@@ -811,3 +811,22 @@
   font-size: 12px;
   padding: 3px 0 8px;
 }
+.mulberry .pond-watch {
+  background: #edf3dd;
+  border-color: #91ab74;
+  color: #34523f;
+}
+.village-services {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.village-services summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.village-services dt {
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+.pond-entry > .pond-upgrade-effect { text-transform: none; letter-spacing: normal; font-size: 12px; color: var(--green); margin: 6px 0; }

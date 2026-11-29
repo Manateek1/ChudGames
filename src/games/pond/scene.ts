@@ -3,7 +3,7 @@ import { clamp } from "../../engine/math";
 import { RollingFps, shouldSkipFrame } from "../../engine/fps";
 import type { GraphicsQuality } from "../../types/arcade";
 import { fishYield, wheelRunning } from "./oxygen";
-import { DAY, night, type Farm, type Station } from "./farm";
+import { DAY, MAX_LEVEL, night, orderSize, type Farm, type Station } from "./farm";
 import { addFootpath } from "./paths";
 import { eveningLights } from "./evening";
 import { paintWater } from "./water";
@@ -92,6 +92,26 @@ export function createPond(
   const lighting = eveningLights(scene);
   landscape(scenery.put);
   scenery.finish();
+  // Produce appears in the three market trays as the current order fills.
+  const produce = new T.InstancedMesh(
+    new T.DodecahedronGeometry(0.5),
+    new T.MeshStandardMaterial({ roughness: 0.9 }),
+    12,
+  );
+  const item = new T.Object3D();
+  for (let i = 0; i < 12; i++) {
+    item.position.set(
+      4.1 + Math.floor(i / 4) * 0.8 + ((i % 2) - 0.5) * 0.22,
+      1.02,
+      4.95 + (Math.floor(i / 2) % 2) * 0.25,
+    );
+    item.scale.set(0.23, 0.18, 0.23);
+    item.updateMatrix();
+    produce.setMatrixAt(i, item.matrix);
+    produce.setColorAt(i, new T.Color(i % 2 ? "#e6bc57" : "#de8e48"));
+  }
+  produce.computeBoundingSphere();
+  scene.add(produce);
   const upgrades: Partial<Record<Station, T.Group>> = {};
   function model(id: Station, make: (part: ReturnType<typeof sculpt>["put"]) => void) {
     const g = new T.Group();
@@ -160,6 +180,7 @@ export function createPond(
   line.frustumCulled = false;
   scene.add(line);
   const linePoints = lineGeometry.getAttribute("position");
+  let lowDawn = false;
   let casting = false,
     castAge = 0;
   const wheel = new T.Group();
@@ -190,6 +211,7 @@ export function createPond(
     b.finish();
     return g;
   });
+  let deliveryTime = 4;
   const porter = new T.Group();
   const carrier = sculpt(porter);
   carrier.put("post", "#384d41", -0.08, 0.29, 0, 0.14, 0.43, 0.15);
@@ -212,7 +234,11 @@ export function createPond(
     opacity: 0.47,
     depthWrite: false,
   });
-  const ripples = new T.InstancedMesh(new T.RingGeometry(0.95, 1, 30, 1, 0.2, 4.9), rippleMaterial, 12);
+  const ripples = new T.InstancedMesh(
+    new T.RingGeometry(0.95, 1, 30, 1, 0.2, 4.9),
+    rippleMaterial,
+    MAX_LEVEL * 4,
+  );
   ripples.frustumCulled = false;
   scene.add(ripples);
   const clippings = new T.InstancedMesh(
@@ -289,7 +315,7 @@ export function createPond(
       (1 - T.MathUtils.smoothstep(hour, DAY * 0.89, DAY));
     sky.intensity = 1.53 - 0.44 * dusk;
     sky.color.setRGB(0.94 - 0.55 * dusk, 0.98 - 0.38 * dusk, 1);
-    lighting.update(dusk, time, farm.village.stamps);
+    lighting.update(dusk, time, farm.village.stamps, lowDawn);
     sun.intensity = 1.95 - dusk * 1.19;
     sun.color.setRGB(1 - dusk * 0.5, 0.89 - dusk * 0.32, 0.69 + dusk * 0.29);
     tintWater(time, farm.algae);
@@ -310,6 +336,8 @@ export function createPond(
     }
     const feedX = -3.5,
       feedZ = -1.1;
+    const surfaceActivity = farm.fed > 0 || farm.oxygen < 72;
+    let rippleCount = 0;
     schools.forEach(({ id, body, tail }, k) => {
       body.count = tail.count = farm!.levels[id];
       for (let j = 0; j < body.count; j++) {
@@ -332,19 +360,17 @@ export function createPond(
         dummy.rotation.y += 0.33 * Math.sin(time * 6 + j);
         dummy.updateMatrix();
         tail.setMatrixAt(j, dummy.matrix);
+        if (surfaceActivity) {
+          dummy.position.set(x + 0.36 * Math.cos(angle), 0.169, z - 0.36 * Math.sin(angle));
+          dummy.rotation.set(-Math.PI / 2, 0, phase);
+          dummy.scale.setScalar(0.08 + ((time * 0.62 + phase / tau) % 1) * 0.38);
+          dummy.updateMatrix();
+          ripples.setMatrixAt(rippleCount++, dummy.matrix);
+        }
       }
       body.instanceMatrix.needsUpdate = tail.instanceMatrix.needsUpdate = true;
     });
-    for (let i = 0; i < 12; i++) {
-      const phase = (time * 0.42 + i * 0.381) % 1;
-      const x = i < 4 && gathering > 0.3 ? feedX + Math.sin(i) : Math.sin(i * 5.9) * 4.4;
-      const z = i < 4 && gathering > 0.3 ? feedZ + Math.cos(i) * 0.4 : Math.cos(i * 2.8) * 1.8;
-      dummy.position.set(x, 0.169, z);
-      dummy.rotation.set(-Math.PI / 2, 0, i * 0.74);
-      dummy.scale.setScalar(0.06 + phase * 0.43);
-      dummy.updateMatrix();
-      ripples.setMatrixAt(i, dummy.matrix);
-    }
+    ripples.count = rippleCount;
     ripples.instanceMatrix.needsUpdate = true;
     clippings.visible = farm.fed > 0;
     if (clippings.visible) {
@@ -362,20 +388,20 @@ export function createPond(
       clippings.instanceMatrix.needsUpdate = true;
     }
     ducks.forEach((duck, i) => {
-      duck.visible = i < Math.min(5, farm!.levels.ducks * 2);
+      duck.visible = i < farm!.levels.ducks;
       const a = time * 0.23 + i * 2.2;
       duck.position.set(3.05 + Math.cos(a) * (1 + i * 0.15), 0.17, Math.sin(a) * 0.75 - i * 0.23);
       duck.rotation.y = Math.atan2(-0.75 * Math.cos(a), -(1 + i * 0.15) * Math.sin(a));
     });
     wheel.visible = Boolean(farm.levels.wheel);
     if (wheelRunning(farm, dark)) wheel.rotation.x += pause || reduced ? 0 : dt * 1.8;
-    const trip = (time * 0.09) % 2;
-    porter.position.set(
-      -5.5 + Math.min(trip, 2 - trip) * 9.2,
-      0.075 + Math.abs(Math.sin(time * 6)) * 0.038,
-      5.44,
-    );
-    porter.rotation.y = trip < 1 ? Math.PI / 2 : -Math.PI / 2;
+    porter.visible = deliveryTime < 4;
+    if (porter.visible) {
+      const progress = deliveryTime / 4;
+      porter.position.set(4.85 - progress * 10.35, 0.075 + Math.abs(Math.sin(progress * 30)) * 0.038, 5.47);
+      porter.rotation.y = -Math.PI / 2;
+      if (!pause && !reduced) deliveryTime += dt;
+    }
     renderer.render(scene, camera);
   }
   frame = requestAnimationFrame(draw);
@@ -454,8 +480,13 @@ export function createPond(
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("lostpointercapture", cancel);
   return {
-    sync(next: Farm, paused: boolean, motion: boolean, fishing: boolean) {
+    sync(next: Farm, paused: boolean, motion: boolean, fishing: boolean, lowDawnExpected: boolean) {
       dirty = true;
+      lowDawn = lowDawnExpected;
+      if (farm && farm.seasons === next.seasons && farm.harvest > next.harvest) deliveryTime = 0;
+      if (motion) deliveryTime = 4;
+      // Reserve the last piece for a completed order.
+      produce.count = Math.min(12, Math.floor((12 * next.harvest) / orderSize(next)));
       if (fishing && !casting) castAge = 0;
       casting = fishing;
       festival.forEach((group, i) => {

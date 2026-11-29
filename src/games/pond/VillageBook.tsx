@@ -46,7 +46,7 @@ export function VillageBook({ v, busy, claim }: { v: Village; busy: boolean; cla
             {next
               ? `${next.name} opens at ${next.stamps} ${next.stamps === 1 ? "stamp" : "stamps"}.`
               : "All three village landmarks are open."}{" "}
-            Each landmark adds 5% to farm income.
+            {next?.job}
           </p>
         </>
       ) : (
@@ -68,7 +68,21 @@ export function VillageBook({ v, busy, claim }: { v: Village; busy: boolean; cla
           </p>
         </>
       )}
-      {villageBonus(v) > 0 && <small className="village-bonus">Village trade +{villageBonus(v)}%</small>}
+      {villageBonus(v) > 0 && (
+        <details className="village-services">
+          <summary>Landmarks · +{villageBonus(v)}% farm income</summary>
+          <dl>
+            {landmarks
+              .filter((l) => v.stamps >= l.stamps)
+              .map((l) => (
+                <div key={l.name}>
+                  <dt>{l.name}</dt>
+                  <dd>{l.job}</dd>
+                </div>
+              ))}
+          </dl>
+        </details>
+      )}
     </>
   );
 }

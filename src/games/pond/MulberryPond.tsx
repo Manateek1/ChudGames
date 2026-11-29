@@ -20,7 +20,9 @@ import {
 import type { GameComponentProps } from "../../types/arcade";
 import {
   clarity,
+  clarityAdvice,
   fairReady,
+  freightBonus,
   harvestValue,
   MAX_LEVEL,
   orderSize,
@@ -29,6 +31,7 @@ import {
   saleRate,
   stations,
   unlocked,
+  upgradeEffect,
   type Action,
   type Manure,
 } from "./farm";
@@ -101,13 +104,7 @@ export default function MulberryPond({
   function sample() {
     if (busy) return;
     const depth = clarity(f);
-    const hint =
-      depth < 12
-        ? "Dense algae. Hold back manure."
-        : depth > 18
-          ? "Sparse algae. Duck manure can feed the bloom."
-          : "Right in the target range.";
-    const report = `Disc disappeared at ${depth} inches. ${hint}`;
+    const report = `Disc disappeared at ${depth} inches. ${clarityAdvice(f, depth)}`;
     perform({ type: "sample" }, report);
     setReading(depth);
   }
@@ -197,7 +194,7 @@ export default function MulberryPond({
               stocked={carp.filter((s) => f.levels[s.id] > 0).map((s) => s.id)}
               onCast={setCasting}
               onLand={(perfect, lure) => {
-                const { species, cm, reward } = catchDetails(f, perfect, lure);
+                const { species, cm, reward, recordPrize } = catchDetails(f, perfect, lure);
                 const next = send({ type: "catch", serial: f.village.catches, perfect, lure });
                 if (!next) return "Cast again when the farm is ready.";
                 if (next.lesson !== f.lesson)
@@ -206,7 +203,7 @@ export default function MulberryPond({
                   );
                 void audio.unlock();
                 audio.ui();
-                return `${perfect ? "Perfect catch! " : ""}${species.name}, ${cm} cm · +${reward} coins${cm > f.village.records[species.id].longest ? " · New record!" : ""}`;
+                return `${perfect ? "Perfect catch! " : ""}${species.name}, ${cm} cm · +${reward} coins${recordPrize ? ` · Includes ${recordPrize} pavilion prize coins` : cm > f.village.records[species.id].longest ? " · New record!" : ""}`;
               }}
             />
           </div>
@@ -226,7 +223,11 @@ export default function MulberryPond({
                 Ship crate
                 <small>
                   {fmt(harvestValue(f))} coins ·{" "}
-                  {f.harvest >= orderSize(f) ? "Order filled" : `Fill to ${orderSize(f)} for bonus`}
+                  {freightBonus(f)
+                    ? `Includes ${freightBonus(f)} boat coins`
+                    : f.harvest >= orderSize(f)
+                      ? "Order filled"
+                      : `Fill to ${orderSize(f)} for bonus`}
                 </small>
               </span>
             </button>
@@ -299,6 +300,9 @@ export default function MulberryPond({
                 <small>{level ? `Level ${level} of ${MAX_LEVEL}` : "New station"}</small>
                 <h4>{station.name}</h4>
                 <p>{station.detail}</p>
+                {unlocked(f, index) && level < MAX_LEVEL && (
+                  <small className="pond-upgrade-effect">{upgradeEffect(f, station.id)}</small>
+                )}
                 <button
                   className="pond-primary"
                   disabled={busy || !unlocked(f, index) || level >= MAX_LEVEL || f.coins < cost}
@@ -331,7 +335,7 @@ export default function MulberryPond({
                 perform(
                   { type: "claim", stamp: f.village.stamps },
                   reward
-                    ? `${reward.name} opened. Farm income increased!`
+                    ? `${reward.name} opened. ${reward.job}`
                     : "Village request delivered. Stamp earned.",
                 );
               }}
@@ -348,12 +352,7 @@ export default function MulberryPond({
               </button>
               {reading !== null && (
                 <p className="pond-hint" role="status">
-                  Last reading {reading} in.{" "}
-                  {reading < 12
-                    ? "Too green. Reduce manure."
-                    : reading > 18
-                      ? "Too clear. Add nutrients."
-                      : "In the 12–18 inch target."}
+                  Last reading {reading} in. {clarityAdvice(f, reading)}
                 </p>
               )}
               {f.levels.ducks > 0 && (
