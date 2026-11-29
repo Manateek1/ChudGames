@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Barn,
   Basket,
@@ -24,6 +24,7 @@ import {
   harvestValue,
   MAX_LEVEL,
   orderSize,
+  lessonActions,
   price,
   saleRate,
   stations,
@@ -33,6 +34,9 @@ import {
 } from "./farm";
 import { useFarm } from "./useFarm";
 import { PondView } from "./PondView";
+import { PondGuide } from "./PondGuide";
+import { OxygenCare } from "./OxygenCare";
+import { fishCount, fishYield } from "./oxygen";
 import { Angling } from "./Angling";
 import { VillageBook } from "./VillageBook";
 import { carp, catchDetails, currentRequest, landmarks } from "./village";
@@ -51,11 +55,16 @@ export default function MulberryPond({
 }: GameComponentProps) {
   const { farm: f, away, status, send } = useFarm(paused);
   const [panel, setPanel] = useState<"build" | "care" | "village">("build");
+  const ledger = useRef<HTMLElement>(null);
+  const jetty = useRef<HTMLDivElement>(null);
+  const [guideResult, setGuideResult] = useState("");
   const [casting, setCasting] = useState(false);
   const [notice, setNotice] = useState("");
   const [reading, setReading] = useState<number | null>(null);
   const [seenAway, setSeenAway] = useState(false);
   const owned = stations.filter((s) => f.levels[s.id] > 0).length;
+  const [showLocked, setShowLocked] = useState(false);
+  const guidedBuild = f.lesson < lessonActions.length && owned < stations.length - 1;
   const [selection, setSelection] = useState<number | null>(null);
   const index = selection ?? Math.min(owned, stations.length - 1),
     station = stations[index],
@@ -74,11 +83,61 @@ export default function MulberryPond({
     audio.ui();
     setSeenAway(true);
     setNotice(message);
-    if (a.type === "buy" && !level) setSelection(null);
+    if (a.type === "buy" && !f.levels[stations[a.index].id]) setSelection(null);
+    if (next.lesson !== f.lesson) setGuideResult(message);
     if (a.type === "fair")
       onGameOver({ won: true, score: Math.floor(f.sales), stats: { run: Math.floor(f.time) } });
+    return next;
   }
   const feed = () => perform({ type: "feed" }, "Fresh grass scattered. Fish sales boosted for 12 seconds.");
+  const mix = () => {
+    const next = perform({ type: "mix" }, "The surface water has been mixed.");
+    if (next) {
+      const report = `Water mixed · oxygen ${Math.round(f.oxygen)}% → ${Math.round(next.oxygen)}%. Fish income is at ${Math.round(100 * fishYield(next.oxygen))}%.`;
+      setNotice(report);
+      if (next.lesson !== f.lesson) setGuideResult(report);
+    }
+  };
+  function sample() {
+    if (busy) return;
+    const depth = clarity(f);
+    const hint =
+      depth < 12
+        ? "Dense algae. Hold back manure."
+        : depth > 18
+          ? "Sparse algae. Duck manure can feed the bloom."
+          : "Right in the target range.";
+    const report = `Disc disappeared at ${depth} inches. ${hint}`;
+    perform({ type: "sample" }, report);
+    setReading(depth);
+  }
+  const ship = () => perform({ type: "ship" }, `Market crate shipped for ${fmt(harvestValue(f))} coins.`);
+  function practice() {
+    switch (lessonActions[f.lesson]) {
+      case "mix":
+        mix();
+        break;
+      case "feed":
+        if (fishYield(f.oxygen) === 0) mix();
+        else feed();
+        break;
+      case "ship":
+        if (!harvestValue(f) && fishYield(f.oxygen) === 0) mix();
+        else ship();
+        break;
+      case "sample":
+        setPanel("care");
+        sample();
+        break;
+      case "buy":
+        setPanel("build");
+        perform({ type: "buy", index: 1 }, "Your silver carp is filtering algae and earning coins.");
+        break;
+      case "catch":
+        jetty.current?.querySelector("button")?.focus();
+        break;
+    }
+  }
   const message =
     status === "visitor"
       ? "Your farm is open in another tab. Close it to play here."
@@ -108,6 +167,15 @@ export default function MulberryPond({
           <span>+{saleRate(f).toFixed(1)}/s</span>
         </div>
       </header>
+      <PondGuide
+        farm={f}
+        busy={busy}
+        practice={practice}
+        result={guideResult}
+        toggle={(open) => {
+          if (send({ type: "guide", open })) setGuideResult("");
+        }}
+      />
       <div className="pond-body">
         <div className="pond-main">
           <PondView
@@ -115,37 +183,44 @@ export default function MulberryPond({
             farm={f}
             paused={paused}
             settings={settings}
+            onCare={() => {
+              setPanel("care");
+              ledger.current?.focus();
+            }}
             onFeed={feed}
             onFps={onFps}
           />
-          <Angling
-            paused={busy}
-            relaxed={settings.reducedMotion}
-            stocked={carp.filter((s) => f.levels[s.id] > 0).map((s) => s.id)}
-            onCast={setCasting}
-            onLand={(perfect, lure) => {
-              const { species, cm, reward } = catchDetails(f, perfect, lure);
-              const next = send({ type: "catch", serial: f.village.catches, perfect, lure });
-              if (!next) return "Cast again when the farm is ready.";
-              void audio.unlock();
-              audio.ui();
-              return `${perfect ? "Perfect catch! " : ""}${species.name}, ${cm} cm · +${reward} coins${cm > f.village.records[species.id].longest ? " · New record!" : ""}`;
-            }}
-          />
+          <div ref={jetty}>
+            <Angling
+              paused={busy}
+              relaxed={settings.reducedMotion}
+              stocked={carp.filter((s) => f.levels[s.id] > 0).map((s) => s.id)}
+              onCast={setCasting}
+              onLand={(perfect, lure) => {
+                const { species, cm, reward } = catchDetails(f, perfect, lure);
+                const next = send({ type: "catch", serial: f.village.catches, perfect, lure });
+                if (!next) return "Cast again when the farm is ready.";
+                if (next.lesson !== f.lesson)
+                  setGuideResult(
+                    "Pond school complete. Open Village to trade your catches for stamps and unlock landmarks.",
+                  );
+                void audio.unlock();
+                audio.ui();
+                return `${perfect ? "Perfect catch! " : ""}${species.name}, ${cm} cm · +${reward} coins${cm > f.village.records[species.id].longest ? " · New record!" : ""}`;
+              }}
+            />
+          </div>
           <div className="pond-dock">
-            <button disabled={busy || f.fed > 0} onClick={feed}>
+            <button disabled={busy || f.fed > 0 || fishYield(f.oxygen) === 0} onClick={feed}>
               <Leaf weight="duotone" />
               <span>
                 {f.fed ? `Feeding · ${f.fed}s` : "Scatter grass"}
-                <small>Boost fish sales</small>
+                <small>
+                  {fishYield(f.oxygen) === 0 ? "Mix water to restore feeding" : "Boost fish sales"}
+                </small>
               </span>
             </button>
-            <button
-              disabled={busy || harvestValue(f) < 1}
-              onClick={() =>
-                perform({ type: "ship" }, `Market crate shipped for ${fmt(harvestValue(f))} coins.`)
-              }
-            >
+            <button disabled={busy || harvestValue(f) < 1} onClick={ship}>
               <Basket weight="duotone" />
               <span>
                 Ship crate
@@ -157,7 +232,7 @@ export default function MulberryPond({
             </button>
           </div>
         </div>
-        <aside className="pond-ledger">
+        <aside className="pond-ledger" aria-label="Farm management panel" tabIndex={-1} ref={ledger}>
           <div className="pond-tabs" role="group" aria-label="Farm management">
             <button aria-pressed={panel === "build"} onClick={() => setPanel("build")}>
               <Barn />
@@ -180,11 +255,12 @@ export default function MulberryPond({
               <div className="pond-section-title">
                 <h3>Farm ledger</h3>
                 <span>
-                  {owned} / {stations.length}
+                  {fishCount(f)} fish · {owned}/{stations.length} stations
                 </span>
               </div>
               <div className="pond-stations" role="group" aria-label="Farm stations">
                 {stations.map((s, i) => {
+                  if (guidedBuild && !showLocked && i > owned) return null;
                   const Mark = icons[i],
                     available = unlocked(f, i);
                   return (
@@ -205,6 +281,17 @@ export default function MulberryPond({
                   );
                 })}
               </div>
+              {guidedBuild && (
+                <button
+                  className="guide-stations"
+                  onClick={() => {
+                    if (showLocked) setSelection(null);
+                    setShowLocked(!showLocked);
+                  }}
+                >
+                  {showLocked ? "Show available stations" : "Preview all 8 stations"}
+                </button>
+              )}
               <div className="pond-entry">
                 <div className="pond-entry-icon">
                   <Icon weight="duotone" />
@@ -255,26 +342,8 @@ export default function MulberryPond({
                 <h3>Pond care</h3>
                 <BookOpen />
               </div>
-              <div className="pond-meter">
-                <span>
-                  Oxygen <b>{Math.round(f.oxygen)}%</b>
-                </span>
-                <progress max={100} value={f.oxygen} />
-              </div>
-              <p className="pond-hint">
-                {f.oxygen < 50
-                  ? "Low oxygen is slowing fish sales. A paddle wheel protects the pond at night."
-                  : "Oxygen falls overnight. Cloudy days make the next dawn harder."}
-              </p>
-              <button
-                className="pond-line"
-                disabled={busy}
-                onClick={() => {
-                  send({ type: "sample" });
-                  setReading(clarity(f));
-                  audio.ui();
-                }}
-              >
+              <OxygenCare farm={f} busy={busy} mix={mix} />
+              <button className="pond-line" disabled={busy} onClick={sample}>
                 Lower white disc <Drop />
               </button>
               {reading !== null && (
@@ -313,7 +382,10 @@ export default function MulberryPond({
               >
                 Dredge silt <span>{Math.floor(f.silt)}%</span>
               </button>
-              <p className="pond-hint">Dredge at 20% silt. Bank compost {Math.floor(f.compost)}%.</p>
+              <p className="pond-hint">
+                Mud uses oxygen as it rots. Dredge at 20% to make compost. Bank compost{" "}
+                {Math.floor(f.compost)}%.
+              </p>
             </>
           )}
         </aside>

@@ -2,6 +2,7 @@ import * as T from "three";
 import { clamp } from "../../engine/math";
 import { RollingFps, shouldSkipFrame } from "../../engine/fps";
 import type { GraphicsQuality } from "../../types/arcade";
+import { fishYield, wheelRunning } from "./oxygen";
 import { DAY, night, type Farm, type Station } from "./farm";
 import { addFootpath } from "./paths";
 import { eveningLights } from "./evening";
@@ -272,7 +273,7 @@ export function createPond(
     dirty = false;
     if (!pause && !reduced) {
       time += dt;
-      swimTime += dt * (farm.fed ? 0.52 : 0.28);
+      swimTime += dt * (farm.fed ? 0.52 : 0.28) * (0.25 + 0.75 * fishYield(farm.oxygen));
       gathering += ((farm.fed ? 1 : 0) - gathering) * Math.min(1, dt * 0.85);
     }
     const measured = fps.next(now);
@@ -310,8 +311,8 @@ export function createPond(
     const feedX = -3.5,
       feedZ = -1.1;
     schools.forEach(({ id, body, tail }, k) => {
-      body.count = tail.count = farm!.levels[id] * 4;
-      for (let j = 0; j < farm!.levels[id] * 4; j++) {
+      body.count = tail.count = farm!.levels[id];
+      for (let j = 0; j < body.count; j++) {
         const phase = swimTime * (1 + (j % 4) * 0.05) + j * 2.4 + k * 1.53;
         const cx = Math.sin(j * 2.4 + k * 1.66) * 3.68,
           cz = Math.cos(j * 2.1 + k) * 1.37;
@@ -322,11 +323,12 @@ export function createPond(
         const angle = Math.atan2(-rz * Math.cos(phase), -rx * Math.sin(phase));
         dummy.rotation.set(0, angle, 0);
         const size = 0.82 + (j % 4) * 0.068 + (k === 2 ? 0.11 : 0);
-        dummy.position.set(x, 0.216, z);
+        const height = 0.216 + (farm!.oxygen < 72 ? (1 - fishYield(farm!.oxygen)) * 0.19 : 0);
+        dummy.position.set(x, height, z);
         dummy.scale.setScalar(size);
         dummy.updateMatrix();
         body.setMatrixAt(j, dummy.matrix);
-        dummy.position.set(x - 0.45 * size * Math.cos(angle), 0.217, z + 0.45 * size * Math.sin(angle));
+        dummy.position.set(x - 0.45 * size * Math.cos(angle), height, z + 0.45 * size * Math.sin(angle));
         dummy.rotation.y += 0.33 * Math.sin(time * 6 + j);
         dummy.updateMatrix();
         tail.setMatrixAt(j, dummy.matrix);
@@ -366,7 +368,7 @@ export function createPond(
       duck.rotation.y = Math.atan2(-0.75 * Math.cos(a), -(1 + i * 0.15) * Math.sin(a));
     });
     wheel.visible = Boolean(farm.levels.wheel);
-    if (dark) wheel.rotation.x += pause || reduced ? 0 : dt * 1.8;
+    if (wheelRunning(farm, dark)) wheel.rotation.x += pause || reduced ? 0 : dt * 1.8;
     const trip = (time * 0.09) % 2;
     porter.position.set(
       -5.5 + Math.min(trip, 2 - trip) * 9.2,

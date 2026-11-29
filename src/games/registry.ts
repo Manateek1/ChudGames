@@ -446,8 +446,8 @@ export const gameRegistry: GameDefinition[] = [
     description: "Run a hillside carp farm from above. Raise four carp species, land a record catch, and earn a lantern walk and floating tea boat for the village.",
     controls: ["Tap the pond or Scatter grass to boost sales", "Drag to rotate. Scroll or pinch to zoom", "Cast a line, then reel in the green band", "Esc or P to pause"],
     tutorial: [
-      "Your grass carp already earn coins. Spend your first 65 on silver carp to put the algae to work.",
-      "Scatter grass for a sales boost and ship the market crate for extra coins. Farm coins are saved on this device.",
+      "Open Pond school for six hands-on lessons with your own fish. Mix the water, feed your carp and ship a crate.",
+      "Keep oxygen in the green range for full fish income. Select the oxygen gauge to check your pond or mix the surface.",
       "Connect eight stations, dredge silt for silkworms, then enter the harvest fair to start a more profitable season.",
     ],
     tags: ["3D", "idle", "tycoon", "fish", "farm", "pond", "carp"],

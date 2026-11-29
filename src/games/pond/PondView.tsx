@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Sun, MoonStars, CloudSun, Drop } from "@phosphor-icons/react";
+import { Sun, MoonStars, CloudSun, Drop, Waves } from "@phosphor-icons/react";
 import type { AppSettings } from "../../types/arcade";
 import { DAY, night, type Farm } from "./farm";
+import { fishYield, waterCondition } from "./oxygen";
 import type { createPond } from "./scene";
 
 export function PondView({
@@ -10,6 +11,7 @@ export function PondView({
   paused,
   settings,
   onFeed,
+  onCare,
   onFps,
 }: {
   farm: Farm;
@@ -17,6 +19,7 @@ export function PondView({
   paused: boolean;
   settings: AppSettings;
   onFeed: () => void;
+  onCare: () => void;
   onFps: (n: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -64,6 +67,7 @@ export function PondView({
   const day = 1 + Math.floor(farm.time / DAY),
     cloudy = day % 3 === 0,
     dark = night(farm);
+  const output = fishYield(farm.oxygen);
   const Sky = dark ? MoonStars : cloudy ? CloudSun : Sun;
   return (
     <div className={"pond-view " + (dark ? "pond-night" : "")}>
@@ -72,15 +76,28 @@ export function PondView({
         <span>·</span>
         {dark ? "Night" : cloudy ? "Cloudy" : "Sunny"}
       </div>
-      <div className={"pond-health " + (farm.oxygen < 50 ? "pond-health-low" : "")}>
-        <Drop weight="duotone" /> Oxygen {Math.round(farm.oxygen)}%
-      </div>
+      <button
+        className={"pond-health " + (waterCondition(farm.oxygen) !== "Healthy" ? "pond-health-low" : "")}
+        onClick={onCare}
+        title="Open oxygen care"
+      >
+        <Drop weight="duotone" /> {Math.round(farm.oxygen)}% O₂ · {waterCondition(farm.oxygen)}
+      </button>
       <div
         className="pond-canvas"
         ref={host}
         role="img"
         aria-label="Overhead 3D carp farm. Drag to rotate, scroll or pinch to zoom, and tap the water to feed."
       />
+      {output <= 0.5 && view !== "lost" && (
+        <button onClick={onCare} className="pond-distress">
+          <Waves weight="duotone" />
+          <span>
+            <strong>{output === 0 ? "Fish sales paused" : "Fish are struggling"}</strong>
+            {farm.oxygen < 72 ? "Low oxygen. Mix the water." : "Excess oxygen. Mix the water."}
+          </span>
+        </button>
+      )}
       {view === "lost" && (
         <div className="pond-fallback">
           <span>3D view unavailable</span>

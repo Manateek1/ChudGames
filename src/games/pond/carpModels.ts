@@ -1,5 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { MAX_LEVEL } from "./farm";
 import { carp } from "./village";
 
 const palettes = [
@@ -62,8 +63,8 @@ function geometry(species: number, tail: boolean) {
 export function fishSchools(scene: T.Scene) {
   const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.63 });
   return carp.map((s, i) => {
-    const body = new T.InstancedMesh(geometry(i, false), material, 20),
-      tail = new T.InstancedMesh(geometry(i, true), material, 20);
+    const body = new T.InstancedMesh(geometry(i, false), material, MAX_LEVEL),
+      tail = new T.InstancedMesh(geometry(i, true), material, MAX_LEVEL);
     body.frustumCulled = tail.frustumCulled = false;
     scene.add(body, tail);
     return { id: s.id, body, tail };

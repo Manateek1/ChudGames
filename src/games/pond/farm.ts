@@ -1,3 +1,4 @@
+import { fishYield, MIX_TARGET, nextOxygen, OXYGEN_MAX } from "./oxygen";
 import { clamp } from "../../engine/math";
 
 import {
@@ -16,49 +17,49 @@ export const stations = [
     id: "grass",
     name: "Grass carp",
     cost: 35,
-    detail: "Bank grass grows your first crop. Leftover feed nourishes the algae.",
+    detail: "Grass carp eat grass from the bank. Scatter it for a short sales boost. Their waste helps algae grow.",
   },
   {
     id: "silver",
     name: "Silver carp",
     cost: 65,
-    detail: "Filter the algae bloom into a second crop of fish.",
+    detail: "Silver carp strain tiny green algae out of the water. They earn more when there is plenty to eat.",
   },
   {
     id: "bighead",
     name: "Bighead carp",
     cost: 150,
-    detail: "Graze the water fleas that thrive on pond algae.",
+    detail: "Water fleas are tiny animals that eat algae. Bighead carp eat those water fleas, giving your pond another source of income.",
   },
   {
     id: "common",
     name: "Common carp",
     cost: 320,
-    detail: "Forage in bottom silt and stir nutrients back into the pond.",
+    detail: "Common carp search the bottom mud for food. They slow the buildup of silt and release nutrients for algae.",
   },
   {
     id: "ducks",
     name: "Duck house",
     cost: 650,
-    detail: "Sell eggs. Duck manure feeds the bloom and spilled grain feeds carp.",
+    detail: "Ducks earn coins from eggs. Their manure fertilizes algae. Use Pond care to hold it back when the water gets too green.",
   },
   {
     id: "nursery",
     name: "Four-inch nursery",
     cost: 900,
-    detail: "Raise fingerlings to four inches before release, safe from hungry ducks.",
+    detail: "Ducks can swallow tiny fish. The nursery raises young carp to four inches before release, protecting fish income.",
   },
   {
     id: "wheel",
     name: "Paddle wheel",
     cost: 1450,
-    detail: "Aerate the pond at night. Higher levels protect larger schools.",
+    detail: "Mix water automatically at night and when oxygen runs high. Upgrades mix it faster.",
   },
   {
     id: "dike",
     name: "Mulberry dike",
     cost: 2400,
-    detail: "Dredged silt feeds mulberries. Leaves feed silkworms, whose litter returns to the pond.",
+    detail: "A dike is the raised bank of the pond. Put dredged mud there to feed mulberry trees. Silkworms eat their leaves and produce silk for the fair.",
   },
 ] as const;
 export type Station = (typeof stations)[number]["id"];
@@ -78,6 +79,8 @@ export interface Farm {
   fleas: number;
   silt: number;
   oxygen: number;
+  mixCooldown: number;
+  lesson: number;
   compost: number;
   manure: Manure;
   fed: number;
@@ -95,7 +98,9 @@ export const newFarm = (): Farm => ({
   algae: 44,
   fleas: 30,
   silt: 12,
-  oxygen: 86,
+  oxygen: 61,
+  mixCooldown: 0,
+  lesson: 0,
   compost: 0,
   manure: 1,
   fed: 0,
@@ -114,7 +119,7 @@ export function unlocked(f: Farm, i: number) {
 }
 export function saleRate(f: Farm) {
   const l = f.levels;
-  const oxygenFactor = 0.4 + 0.6 * Math.min(1, f.oxygen / 60);
+  const oxygenFactor = fishYield(f.oxygen);
   const survival = l.ducks && !l.nursery ? 0.75 : 1;
   const fish =
     2 * l.grass +
@@ -132,13 +137,24 @@ export const orderSize = (f: Farm) => 24 + 8 * Object.values(f.levels).reduce((s
 export const harvestValue = (f: Farm) =>
   Math.floor(f.harvest) + (f.harvest >= orderSize(f) ? Math.floor(orderSize(f) / 2) : 0);
 export type Action =
+  | { type: "guide"; open: boolean }
   | { type: "buy"; index: number }
   | { type: "catch"; serial: number; perfect: boolean; lure?: Carp }
   | { type: "claim"; stamp: number }
   | { type: "manure"; value: Manure }
-  | { type: "feed" | "ship" | "dredge" | "fair" | "sample" };
+  | { type: "feed" | "ship" | "dredge" | "fair" | "sample" | "mix" };
 export const fairReady = (f: Farm) => f.levels.dike > 0 && f.silk >= 40 && f.coins >= 3000;
+export const lessonActions = ["mix", "feed", "ship", "sample", "buy", "catch"] as const;
 export function act(f: Farm, a: Action): Farm {
+  if (a.type === "guide") return { ...f, lesson: a.open ? 0 : lessonActions.length };
+  const next = applyAction(f, a);
+  if (next === f || lessonActions[f.lesson] !== a.type || (a.type === "buy" && a.index !== 1)) return next;
+  let lesson = f.lesson + 1;
+  if (lessonActions[lesson] === "buy" && next.levels.silver > 0) lesson++;
+  return { ...next, lesson };
+}
+
+function applyAction(f: Farm, a: Exclude<Action, { type: "guide" }>): Farm {
   switch (a.type) {
     case "buy": {
       const s = stations[a.index];
@@ -149,8 +165,13 @@ export function act(f: Farm, a: Action): Farm {
         levels: { ...f.levels, [s.id]: f.levels[s.id] + 1 },
       };
     }
+    case "mix":
+      if (f.mixCooldown > 0) return f;
+      return { ...f, oxygen: f.oxygen + clamp(MIX_TARGET - f.oxygen, -22, 22), mixCooldown: 10 };
     case "feed":
-      return f.fed > 0 ? f : { ...f, fed: 12, village: credit(f.village, "feed", 1) };
+      return f.fed > 0 || fishYield(f.oxygen) === 0
+        ? f
+        : { ...f, fed: 12, village: credit(f.village, "feed", 1) };
     case "ship": {
       const bonus = harvestValue(f);
       return bonus < 1
@@ -172,7 +193,7 @@ export function act(f: Farm, a: Action): Farm {
       return f.silt < 20 ? f : { ...f, silt: 5, compost: Math.min(100, f.compost + f.silt - 5) };
     case "sample": {
       const village = credit(f.village, "sample", 1);
-      return village === f.village ? f : { ...f, village };
+      return village === f.village && lessonActions[f.lesson] !== "sample" ? f : { ...f, village };
     }
     case "catch": {
       const v = f.village;
@@ -202,7 +223,9 @@ export function act(f: Farm, a: Action): Farm {
       };
     }
     case "fair":
-      return fairReady(f) ? { ...newFarm(), seasons: f.seasons + 1, village: f.village } : f;
+      return fairReady(f)
+        ? { ...newFarm(), seasons: f.seasons + 1, village: f.village, lesson: f.lesson }
+        : f;
   }
 }
 
@@ -220,12 +243,8 @@ export function advance(farm: Farm, seconds: number): Farm {
     f.algae = clamp(f.algae + (bloom - f.algae) * 0.024, 3, 98);
     f.fleas = clamp(f.fleas + (f.algae * 0.85 - l.bighead * 4 - f.fleas) * 0.035, 2, 98);
     f.silt = clamp(f.silt + 0.11 * l.grass + 0.05 * l.ducks * f.manure - 0.07 * l.common, 0, 100);
-    const demand = 0.14 + f.algae * 0.005 + f.silt * 0.003 + (cloudy ? 0.36 : 0);
-    f.oxygen = clamp(
-      f.oxygen + (dark ? -demand + l.wheel * 0.95 : (cloudy ? 0.52 : 0.92) - f.silt * 0.002),
-      8,
-      100,
-    );
+    f.oxygen = nextOxygen(f, dark, cloudy);
+    f.mixCooldown = Math.max(0, f.mixCooldown - 1);
     if (worms) {
       f.silk += 0.45 * l.dike;
       f.compost = Math.max(0, f.compost - 0.13 * l.dike);
@@ -248,7 +267,12 @@ export function restore(raw: string | null, now: number) {
   try {
     const data = JSON.parse(raw ?? "null");
     if (data?.version !== 1 || !Number.isFinite(data.at) || !data.farm) return fresh();
-    const f: Farm = { ...data.farm, village: readVillage(data.farm.village) };
+    const f: Farm = {
+      ...data.farm,
+      lesson: data.farm.lesson ?? 0,
+      mixCooldown: data.farm.mixCooldown ?? 0,
+      village: readVillage(data.farm.village),
+    };
     const numbers = Object.keys(newFarm()).filter((k) => k !== "levels" && k !== "village") as Exclude<
       keyof Farm,
       "levels" | "village"
@@ -259,7 +283,12 @@ export function restore(raw: string | null, now: number) {
       ![0, 1, 2].includes(f.manure) ||
       !Number.isInteger(f.time) ||
       !Number.isInteger(f.seasons) ||
-      [f.algae, f.fleas, f.silt, f.oxygen, f.compost].some((x) => x > 100) ||
+      [f.algae, f.fleas, f.silt, f.compost].some((x) => x > 100) ||
+      f.oxygen > OXYGEN_MAX ||
+      !Number.isInteger(f.lesson) ||
+      f.lesson > lessonActions.length ||
+      !Number.isInteger(f.mixCooldown) ||
+      f.mixCooldown > 10 ||
       f.fed > 12
     )
       return fresh();
