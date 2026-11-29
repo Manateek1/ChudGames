@@ -1,0 +1,16 @@
+.cloud-loading { min-height: 100dvh; display: grid; place-items: center; background: #211b18; color: #fff0d9; font: 600 1rem system-ui, sans-serif; }
+.launcher-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+.cloud-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 7px; color: var(--soft); padding: 7px 9px; white-space: nowrap; font-weight: 600; }
+.cloud-trigger:hover, .cloud-close:hover { color: var(--orange); }
+.cloud-dialog { position: fixed; inset: 0; width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; overflow: auto; padding: 25px; border: 1px solid #695447; border-radius: 18px; background: #261e19; color: #fff0d9; }
+.cloud-dialog::backdrop { background: #16100fbb; }
+.cloud-dialog h2 { margin: 0 32px 12px 0; font-size: 1.48rem; font-weight: 750; }
+.cloud-dialog p { margin: 8px 0 14px; line-height: 1.5; color: #e4d3bc; overflow-wrap: anywhere; }
+.cloud-close { position: absolute; top: 15px; right: 15px; padding: 6px; }
+.cloud-dialog-actions, .cloud-import { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 15px 0 5px; }
+.cloud-dialog-actions button { min-height: 42px; padding: 8px 14px; border-radius: 22px; font-weight: 650; }
+.cloud-dialog-actions .orange-button { background: #fe8b22; color: #27170f; }
+.cloud-dialog-actions button:not(.orange-button) { background: #382e28; color: #fff0d9; }
+.cloud-backups { display: block; text-decoration: underline; min-height: 38px; text-underline-offset: 3px; }
+@media (max-width: 760px) { .cloud-trigger { font-size: .875rem; padding: 5px; } }
+@media (max-width: 360px) { .cloud-trigger span { display: none; } }

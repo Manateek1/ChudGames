@@ -1,7 +1,8 @@
-﻿import type { AppSettings, Difficulty, ProgressState } from "../types/arcade";
+import { readProfileText, writeProfileText } from "./profileStorage";
+import type { AppSettings, Difficulty, ProgressState } from "../types/arcade";
 
-const SETTINGS_KEY = "arcade_hub_settings";
-const PROGRESS_KEY = "arcade_hub_progress";
+export const SETTINGS_KEY = "arcade_hub_settings";
+export const PROGRESS_KEY = "arcade_hub_progress";
 
 export const defaultSettings: AppSettings = {
   sound: true,
@@ -41,28 +42,28 @@ export const loadSettings = (): AppSettings => {
   if (typeof window === "undefined") {
     return defaultSettings;
   }
-  return safeParse(window.localStorage.getItem(SETTINGS_KEY), defaultSettings);
+  return safeParse(readProfileText(SETTINGS_KEY), defaultSettings);
 };
 
 export const saveSettings = (value: AppSettings): void => {
   if (typeof window === "undefined") {
     return;
   }
-  window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(value));
+  writeProfileText(SETTINGS_KEY, JSON.stringify(value));
 };
 
 export const loadProgress = (): ProgressState => {
   if (typeof window === "undefined") {
     return defaultProgress;
   }
-  return safeParse(window.localStorage.getItem(PROGRESS_KEY), defaultProgress);
+  return safeParse(readProfileText(PROGRESS_KEY), defaultProgress);
 };
 
 export const saveProgress = (value: ProgressState): void => {
   if (typeof window === "undefined") {
     return;
   }
-  window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(value));
+  writeProfileText(PROGRESS_KEY, JSON.stringify(value));
 };
 
 export const getBestScore = (

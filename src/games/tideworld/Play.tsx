@@ -1,3 +1,4 @@
+import { writeProfileText } from "../../engine/profileStorage";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Backpack, BookOpen, Compass, Gear, Hammer, Info } from "@phosphor-icons/react";
 import type { GameComponentProps } from "../../types/arcade";
@@ -297,7 +298,7 @@ export default function Play({
               prefs={(o) => {
                 rt.setOptions(o);
                 try {
-                  localStorage.setItem("buildblox.controls.1", JSON.stringify(o));
+                  writeProfileText("buildblox.controls.1", JSON.stringify(o));
                 } catch {
                   /* session settings remain active */
                 }

@@ -1,3 +1,4 @@
+import { readProfileText, writeProfileText } from "../../engine/profileStorage";
 import { DEFAULT_CAR_ID, getApexCar } from "./vehicles";
 import type { ApexCarId } from "./vehicles";
 import { clamp } from "../../engine/math";
@@ -60,7 +61,7 @@ export function loadApexSettings(
     ghost: true,
   };
   try {
-    const s = JSON.parse(localStorage.getItem("apex:settings:2") ?? "{}");
+    const s = JSON.parse(readProfileText("apex:settings:2") ?? "{}");
     return {
       quality: Object.hasOwn(presets, s.quality) ? s.quality : quality,
       carId: getApexCar(s.carId).id,
@@ -76,7 +77,7 @@ export function loadApexSettings(
 }
 export function persistSettings(settings: ApexSettings) {
   try {
-    localStorage.setItem("apex:settings:2", JSON.stringify(settings));
+    writeProfileText("apex:settings:2", JSON.stringify(settings));
   } catch {
     /* Play remains available with storage disabled. */
   }

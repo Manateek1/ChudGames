@@ -1,10 +1,12 @@
 import { TRACK_LENGTH, TRACK_VERSION } from "./track";
-import { DEFAULT_CAR_ID } from "./vehicles";
+import { apexCars, DEFAULT_CAR_ID, getApexCar } from "./vehicles";
+import { readProfileText, writeProfileText } from "../../engine/profileStorage";
 import type { ApexCarId } from "./vehicles";
 export type GhostFrame = [number, number, number, number, number];
 export interface BestRun {
   time: number;
   frames: GhostFrame[];
+  carId?: ApexCarId;
 }
 export interface RaceState {
   length: number;
@@ -68,16 +70,11 @@ export function formatTime(seconds: number): string {
   const ms = Math.floor(Math.max(0, seconds) * 1000);
   return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`;
 }
-function recordKey(difficulty: string, version: string, carId: ApexCarId): string {
-  const course = `apex:${version}:${difficulty}`;
-  return carId === DEFAULT_CAR_ID ? course : `${course}:${carId}`;
-}
+export const bestRunKey = (version: string) => `apex:best:${version}`;
 
-export function loadBest(difficulty: string, version: string = TRACK_VERSION, carId: ApexCarId = DEFAULT_CAR_ID): BestRun | null {
+export function parseBest(raw: string | null): BestRun | null {
   try {
-    const value = JSON.parse(
-      localStorage.getItem(recordKey(difficulty, version, carId)) ?? "null",
-    ) as BestRun | null;
+    const value = JSON.parse(raw ?? "null") as BestRun | null;
     if (
       !value ||
       !Number.isFinite(value.time) ||
@@ -96,17 +93,35 @@ export function loadBest(difficulty: string, version: string = TRACK_VERSION, ca
       )
     )
       return null;
-    return value;
+    return { time: value.time, frames: value.frames, carId: getApexCar(value.carId).id };
   } catch {
     return null;
   }
 }
-export function saveBest(difficulty: string, run: BestRun, version: string = TRACK_VERSION, carId: ApexCarId = DEFAULT_CAR_ID): boolean {
+export function readCourseBest(version: string, read: (key: string) => string | null): BestRun | null {
+  let best = parseBest(read(bestRunKey(version)));
+  for (const difficulty of ["normal", "easy", "hard"]) {
+    const previous = `apex:${version}:${difficulty}`;
+    for (const { id } of apexCars) {
+      const run = parseBest(read(id === DEFAULT_CAR_ID ? previous : `${previous}:${id}`));
+      if (run && (!best || run.time < best.time)) best = { ...run, carId: id };
+    }
+  }
+  return best;
+}
+
+export function loadBest(version: string = TRACK_VERSION): BestRun | null {
   try {
-    localStorage.setItem(
-      recordKey(difficulty, version, carId),
-      JSON.stringify(run),
-    );
+    return readCourseBest(version, readProfileText);
+  } catch {
+    return null;
+  }
+}
+
+export function saveBest(run: BestRun, version: string = TRACK_VERSION): boolean {
+  try {
+    const previous = loadBest(version);
+    if (!previous || run.time < previous.time) writeProfileText(bestRunKey(version), JSON.stringify(run));
     return true;
   } catch {
     return false;

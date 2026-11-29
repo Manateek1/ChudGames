@@ -1,3 +1,4 @@
+import { readProfileText } from "../../engine/profileStorage";
 import type { Intent } from "./movement";
 
 export const defaultKeys = {
@@ -47,7 +48,7 @@ export function readOptions(reducedMotion: boolean): Options {
     interfaceVolume: 0.6,
   };
   try {
-    const saved = JSON.parse(localStorage.getItem("buildblox.controls.1") ?? "null");
+    const saved = JSON.parse(readProfileText("buildblox.controls.1") ?? "null");
     return { ...defaults, ...saved, keys: { ...defaultKeys, ...saved?.keys } };
   } catch {
     return defaults;

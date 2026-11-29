@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { AchievementPanel } from "./components/AchievementPanel";
 import { GearSix, ArrowRight } from "@phosphor-icons/react";
 import { IslandMap } from "./components/IslandMap";
@@ -36,9 +37,11 @@ const defaultModeForGame = (game: (typeof gameRegistry)[number]): string =>
   game.defaultMode ?? game.modes?.[0]?.id ?? "single";
 const defaultGameId = gameMap.get("apex-run")?.id ?? gameRegistry[0].id;
 
-function App(): React.JSX.Element {
+function App({ account }: { account?: ReactNode }): React.JSX.Element {
   const [settings, setSettings] = useState(loadSettings);
   const [progress, setProgress] = useState(loadProgress);
+  const lastSettings = useRef(settings);
+  const lastProgress = useRef(progress);
   const route = useRoute();
   const screen = route.game ? (route.playing ? "play" : "detail") : route.page;
   const [search, setSearch] = useState("");
@@ -63,11 +66,17 @@ function App(): React.JSX.Element {
     document.title = `${route.game?.title ?? pages[route.page]} | ChudGames`;
   }, [screen, route.page, route.game]);
   useEffect(() => {
-    saveSettings(settings);
+    if (lastSettings.current !== settings) {
+      saveSettings(settings);
+      lastSettings.current = settings;
+    }
   }, [settings]);
 
   useEffect(() => {
-    saveProgress(progress);
+    if (lastProgress.current !== progress) {
+      saveProgress(progress);
+      lastProgress.current = progress;
+    }
   }, [progress]);
 
   useEffect(() => {
@@ -141,7 +150,10 @@ function App(): React.JSX.Element {
             {Object.entries(pages).map(([id, title]) =>
               <a key={id} href={`#/${id}`} aria-current={route.page === id ? "page" : undefined}>{title}</a>)}
           </nav>
-          <button className="settings-trigger" aria-label="Settings" onClick={() => setShowSettings(true)}><GearSix size={22} /></button>
+          <div className="launcher-actions">
+            {screen !== "play" && account}
+            <button className="settings-trigger" aria-label="Settings" onClick={() => setShowSettings(true)}><GearSix size={22} /></button>
+          </div>
         </div>
       </header>
       <main className={route.game ? "relative mx-auto w-full max-w-[1260px] px-4 pb-16 pt-6 md:px-8" : "launcher-main"}>

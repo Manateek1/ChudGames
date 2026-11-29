@@ -1,4 +1,5 @@
 import { GENERATOR, SCHEMA, type LocalWorldInfo } from "./types";
+import { activeProfile, notifyProfileWrite, profileKey } from "../../../engine/profileStorage";
 import {
   compatible,
   encodeRecord,
@@ -27,10 +28,13 @@ interface JournalEntry {
 }
 const writes = new Map<string, Promise<void>>();
 const recoveredHeaders = new WeakSet<object>();
-let database: Promise<IDBDatabase> | undefined;
-function open() {
-  database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("chudgames-buildblox-handbook", 3);
+const databases = new Map<string, Promise<IDBDatabase>>();
+function open(userId: string | undefined) {
+  const name = profileKey("chudgames-buildblox-handbook", userId);
+  const existing = databases.get(name);
+  if (existing) return existing;
+  const database = new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(name, 3);
     request.onupgradeneeded = () => {
       const db = request.result;
       for (const name of ["worlds", "headers", "records", "journal"])
@@ -40,15 +44,16 @@ function open() {
       const db = request.result;
       db.onversionchange = () => {
         db.close();
-        database = undefined;
+        databases.delete(name);
       };
       resolve(db);
     };
     request.onerror = () => reject(request.error);
   }).catch((error) => {
-    database = undefined;
+    databases.delete(name);
     throw error;
   });
+  databases.set(name, database);
   return database;
 }
 function read<T>(request: IDBRequest<T>) {
@@ -60,14 +65,14 @@ function read<T>(request: IDBRequest<T>) {
 const refs = (s?: Snapshot) => (s && isManifest(s) ? s.records : []);
 const refKey = (r: RecordRef) => r.key + "@" + r.revision;
 const idbKey = (id: string, r: RecordRef) => [id, r.key, r.revision];
-export async function listLocalWorlds(): Promise<LocalWorldInfo[]> {
-  const db = await open();
+export async function listLocalWorlds(profile = { userId: activeProfile() }): Promise<LocalWorldInfo[]> {
+  const db = await open(profile.userId);
   const rows: LocalWorldInfo[] = await read(db.transaction("headers").objectStore("headers").getAll());
   return rows.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
-export async function loadLocalWorld<T>(id: string) {
-  await writes.get(id)?.catch(() => undefined);
-  const db = await open();
+export async function loadLocalWorld<T>(id: string, profile = { userId: activeProfile() }) {
+  await writes.get(profileKey(id, profile.userId))?.catch(() => undefined);
+  const db = await open(profile.userId);
   // Issue all referenced reads in the same transaction as the manifest read. A different tab
   // can compact old records immediately after the read transaction completes.
   const snapshot = await new Promise<{ row: WorldRecord; records: Map<string, RecordData> } | undefined>(
@@ -131,11 +136,12 @@ export async function loadLocalWorld<T>(id: string) {
     return { info: row.info, data, recovered: true };
   }
 }
-export function saveLocalWorld<T>(info: LocalWorldInfo, data: T): Promise<void> {
+export function saveLocalWorld<T>(info: LocalWorldInfo, data: T, profile = { userId: activeProfile(), notify: true }): Promise<void> {
+  const key = profileKey(info.id, profile.userId);
   // Freeze the transaction at invocation, before an outstanding write or compression job can yield.
   const frozen = freezeRecords(data);
-  const write = (writes.get(info.id)?.catch(() => undefined) ?? Promise.resolve()).then(async () => {
-    const db = await open();
+  const write = (writes.get(key)?.catch(() => undefined) ?? Promise.resolve()).then(async () => {
+    const db = await open(profile.userId);
     const row: WorldRecord | undefined = await read(
       db.transaction("worlds").objectStore("worlds").get(info.id),
     );
@@ -216,10 +222,13 @@ export function saveLocalWorld<T>(info: LocalWorldInfo, data: T): Promise<void> 
       tx.onerror = () => reject(tx.error);
     });
   });
-  writes.set(info.id, write);
+  writes.set(key, write);
   const clear = () => {
-    if (writes.get(info.id) === write) writes.delete(info.id);
+    if (writes.get(key) === write) writes.delete(key);
   };
-  void write.then(clear, clear);
+  void write.then(() => {
+    clear();
+    if (profile.notify) notifyProfileWrite(profile.userId, `world/${info.id}`);
+  }, clear);
   return write;
 }

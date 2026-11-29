@@ -61,13 +61,13 @@ describe("Apex garage", () => {
     expect(cars[1].yaw).toBeGreaterThan(cars[2].yaw);
   });
 
-  it("keeps the original ghost and new car records separate on the same course", () => {
+  it("shares the fastest ghost between cars on the same course", () => {
+    localStorage.clear();
     const version = getApexTrack("whitecap").version;
-    saveBest("normal", { time: 115, frames: [] }, version);
-    saveBest("normal", { time: 102, frames: [] }, version, "vento-gt");
-    expect(loadBest("normal", version, DEFAULT_CAR_ID)?.time).toBe(115);
-    expect(loadBest("normal", version, "vento-gt")?.time).toBe(102);
-    expect(loadBest("normal", version, "ridge-rs")).toBeNull();
+    saveBest({ time: 115, frames: [], carId: DEFAULT_CAR_ID }, version);
+    saveBest({ time: 102, frames: [], carId: "vento-gt" }, version);
+    saveBest({ time: 117, frames: [], carId: "ridge-rs" }, version);
+    expect(loadBest(version)).toMatchObject({ time: 102, carId: "vento-gt" });
   });
 
   it("builds taller winged and lower wedge models with each car's own dimensions", () => {

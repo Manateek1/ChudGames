@@ -172,7 +172,7 @@ export class ApexRuntime {
     const { x, y, z, heading } = this.state;
     this.previous = { x, y, z, heading };
     this.race = createRace(track.length);
-    this.best = loadBest(hooks.difficulty, track.version, profile.id);
+    this.best = loadBest(track.version);
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
@@ -189,7 +189,7 @@ export class ApexRuntime {
     try {
       this.world = buildWorld(this.scene, settings.quality, track);
       this.car = createCar(profile);
-      this.ghost = createCar(profile, true);
+      this.ghost = createCar(getApexCar(this.best?.carId), true);
       this.scene.add(this.car.root, this.ghost.root);
       this.ghost.root.visible = false;
       this.effects = new RoadEffects(this.scene);
@@ -350,18 +350,11 @@ export class ApexRuntime {
 
   private replaceCar(profile: ApexCar): void {
     const newCar = createCar(profile);
-    const newGhost = createCar(profile, true);
-    newGhost.root.visible = false;
-    for (const model of [this.car, this.ghost]) {
-      model.root.removeFromParent();
-      disposeMeshResources(model.root);
-    }
+    this.car.root.removeFromParent();
+    disposeMeshResources(this.car.root);
     this.car = newCar;
-    this.ghost = newGhost;
-    this.scene.add(newCar.root, newGhost.root);
+    this.scene.add(newCar.root);
     this.placeCar(0, profile);
-    this.best = loadBest(this.hooks.difficulty, this.track.version, profile.id);
-    this.storageFailed = false;
     this.publish();
   }
 
@@ -381,6 +374,12 @@ export class ApexRuntime {
   }
 
   start(): void {
+    this.refreshBest();
+    this.ghost.root.removeFromParent();
+    disposeMeshResources(this.ghost.root);
+    this.ghost = createCar(getApexCar(this.best?.carId), true);
+    this.ghost.root.visible = false;
+    this.scene.add(this.ghost.root);
     this.lastRecoveryPress = null;
     this.sound.start();
     this.placeCar(0);
@@ -438,13 +437,19 @@ export class ApexRuntime {
       }
     } else this.padButtons.length = 0;
   }
+  private refreshBest(): void {
+    const saved = loadBest(this.track.version);
+    if (saved && (!this.best || saved.time < this.best.time)) this.best = saved;
+  }
+
   private finish(): void {
     this.phase = "finish";
     this.sound.cue(true);
+    this.refreshBest();
     this.newBest = !this.best || this.race.time < this.best.time;
     if (this.newBest) {
-      this.best = { time: this.race.time, frames: this.recording };
-      this.storageFailed = !saveBest(this.hooks.difficulty, this.best, this.track.version, this.state.car.id);
+      this.best = { time: this.race.time, frames: this.recording, carId: this.state.car.id };
+      this.storageFailed = !saveBest(this.best, this.track.version);
     }
     const score = Math.max(
       100,

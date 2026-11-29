@@ -1,3 +1,4 @@
+import { activeProfile, profileKey, readProfileText, writeProfileText } from "../../engine/profileStorage";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { act, advance, encode, newFarm, restore, SAVE_KEY, type Action, type Farm } from "./farm";
 
@@ -23,7 +24,7 @@ export function useFarm(paused: boolean) {
       let raw: string | null = null,
         writable = true;
       try {
-        raw = localStorage.getItem(SAVE_KEY);
+        raw = readProfileText(SAVE_KEY);
       } catch {
         writable = false;
       }
@@ -37,7 +38,7 @@ export function useFarm(paused: boolean) {
       setStatus(writable ? "ready" : "temporary");
       const save = () => {
         try {
-          localStorage.setItem(SAVE_KEY, encode(current, clock));
+          writeProfileText(SAVE_KEY, encode(current, clock));
         } catch {
           if (!disposed) setStatus("temporary");
         }
@@ -102,7 +103,7 @@ export function useFarm(paused: boolean) {
       const waiting = window.setTimeout(() => {
         if (!disposed && !session.current) setStatus("visitor");
       }, 250);
-      void navigator.locks.request(SAVE_KEY, { signal: abort.signal }, own).catch((e: unknown) => {
+      void navigator.locks.request(profileKey(SAVE_KEY, activeProfile()), { signal: abort.signal }, own).catch((e: unknown) => {
         if (!disposed && !(e instanceof DOMException && e.name === "AbortError")) void own();
       });
       return () => {
