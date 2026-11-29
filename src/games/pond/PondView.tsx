@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { ArrowClockwise, Minus, Plus, Sun, MoonStars, CloudSun, Drop } from "@phosphor-icons/react";
+import { Sun, MoonStars, CloudSun, Drop } from "@phosphor-icons/react";
 import type { AppSettings } from "../../types/arcade";
 import { DAY, night, type Farm } from "./farm";
 import type { createPond } from "./scene";
@@ -77,7 +77,7 @@ export function PondView({
         className="pond-canvas"
         ref={host}
         role="img"
-        aria-label="Overhead 3D carp farm. Drag to rotate and tap the water to feed."
+        aria-label="Overhead 3D carp farm. Drag to rotate, scroll or pinch to zoom, and tap the water to feed."
       />
       {view === "lost" && (
         <div className="pond-fallback">
@@ -92,29 +92,6 @@ export function PondView({
           </button>
         </div>
       )}
-      <div className="pond-camera" aria-label="Farm camera">
-        <button
-          disabled={view !== "ready"}
-          aria-label="Rotate farm"
-          onClick={() => world.current?.camera(Math.PI / 4, 0)}
-        >
-          <ArrowClockwise />
-        </button>
-        <button
-          disabled={view !== "ready"}
-          aria-label="Zoom out"
-          onClick={() => world.current?.camera(0, -0.15)}
-        >
-          <Minus />
-        </button>
-        <button
-          disabled={view !== "ready"}
-          aria-label="Zoom in"
-          onClick={() => world.current?.camera(0, 0.15)}
-        >
-          <Plus />
-        </button>
-      </div>
     </div>
   );
 }

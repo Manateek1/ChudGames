@@ -136,8 +136,7 @@
 .pond-canvas canvas:active {
   cursor: grabbing;
 }
-.pond-weather,
-.pond-camera {
+.pond-weather {
   position: absolute;
   z-index: 1;
   display: flex;
@@ -162,22 +161,6 @@
 }
 .pond-weather span {
   color: #80916c;
-}
-.pond-camera {
-  right: 14px;
-  bottom: 12px;
-}
-.pond-camera button {
-  display: grid;
-  place-items: center;
-  width: 39px;
-  height: 39px;
-}
-.pond-camera button + button {
-  border-left: 1px solid var(--line);
-}
-.pond-camera svg {
-  font-size: 18px;
 }
 .pond-fallback {
   position: absolute;
@@ -441,10 +424,6 @@
   .pond-footer {
     flex-wrap: wrap;
     padding: 13px;
-  }
-  .pond-camera button {
-    width: 36px;
-    height: 36px;
   }
 }
 

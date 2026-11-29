@@ -444,7 +444,7 @@ export const gameRegistry: GameDefinition[] = [
     genre: "tycoon",
     shortDescription: "Raise carp, ship harvests and grow a living pond farm.",
     description: "Run a hillside carp farm from above. Turn bank grass into fish, duck manure into pond food and rich silt into a mulberry harvest.",
-    controls: ["Tap the pond or Scatter grass to boost sales", "Drag to orbit, or use the camera buttons", "Esc or P to pause"],
+    controls: ["Tap the pond or Scatter grass to boost sales", "Drag to rotate. Scroll or pinch to zoom", "Esc or P to pause"],
     tutorial: [
       "Your grass carp already earn coins. Spend your first 65 on silver carp to put the algae to work.",
       "Scatter grass for a sales boost and ship the market crate for extra coins. Farm coins are saved on this device.",
