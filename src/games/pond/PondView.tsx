@@ -6,12 +6,14 @@ import type { createPond } from "./scene";
 
 export function PondView({
   farm,
+  casting,
   paused,
   settings,
   onFeed,
   onFps,
 }: {
   farm: Farm;
+  casting: boolean;
   paused: boolean;
   settings: AppSettings;
   onFeed: () => void;
@@ -21,12 +23,12 @@ export function PondView({
   const world = useRef<ReturnType<typeof createPond> | null>(null);
   const [view, setView] = useState<"loading" | "ready" | "lost">("loading");
   const [attempt, setAttempt] = useState(0);
-  const sync = useEffectEvent(() => world.current?.sync(farm, paused, settings.reducedMotion));
+  const sync = useEffectEvent(() => world.current?.sync(farm, paused, settings.reducedMotion, casting));
   const feed = useEffectEvent(onFeed),
     fps = useEffectEvent(onFps);
   useEffect(() => {
     sync();
-  }, [farm, paused, settings.reducedMotion]);
+  }, [farm, paused, settings.reducedMotion, casting]);
   useEffect(() => {
     const el = host.current!;
     let disposed = false;

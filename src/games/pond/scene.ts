@@ -2,7 +2,13 @@ import * as T from "three";
 import { clamp } from "../../engine/math";
 import { RollingFps, shouldSkipFrame } from "../../engine/fps";
 import type { GraphicsQuality } from "../../types/arcade";
-import { night, type Farm, type Station } from "./farm";
+import { DAY, night, type Farm, type Station } from "./farm";
+import { addFootpath } from "./paths";
+import { eveningLights } from "./evening";
+import { paintWater } from "./water";
+import { fishSchools } from "./carpModels";
+import { festivalDecor } from "./garden";
+import { BITE_AT, landmarks } from "./village";
 import { crate, dock, house, landscape, sculpt, tree } from "./models";
 
 const tau = Math.PI * 2;
@@ -19,16 +25,13 @@ function slab(parent: T.Object3D, points: number[][], top: number, depth: number
   return m;
 }
 function field(w: number, d: number) {
-  return [
-    [-w + 1, -d],
-    [w - 1, -d],
-    [w, -d + 1],
-    [w, d - 1],
-    [w - 1, d],
-    [-w + 1, d],
-    [-w, d - 1],
-    [-w, -d + 1],
-  ];
+  return Array.from({ length: 64 }, (_, i) => {
+    const a = (i * tau) / 64,
+      c = Math.cos(a),
+      s = Math.sin(a),
+      r = 1 + 0.012 * Math.sin(a * 5) + 0.009 * Math.cos(a * 7);
+    return [w * Math.sign(c) * Math.abs(c) ** 0.51 * r, d * Math.sign(s) * Math.abs(s) ** 0.51 * r];
+  });
 }
 function shore(w: number, d: number) {
   return Array.from({ length: 48 }, (_, i) => {
@@ -71,22 +74,22 @@ export function createPond(
   slab(scene, field(9.45, 7), -1.04, 0.42, "#ad835d");
   slab(scene, field(9.5, 7.05), -0.4, 0.69, "#c89868");
   slab(scene, field(9.52, 7.07), -0.18, 0.23, "#ad9157");
-  slab(scene, field(9.56, 7.11), 0.07, 0.27, "#8eae62");
+  const turf = slab(scene, field(9.56, 7.11), 0.07, 0.27, "#d9e78c");
+  const grassMap = new T.TextureLoader().load("/pond/meadow.webp", () => {
+    dirty = true;
+  });
+  grassMap.wrapS = grassMap.wrapT = T.RepeatWrapping;
+  grassMap.repeat.set(0.27, 0.27);
+  grassMap.colorSpace = T.SRGBColorSpace;
+  grassMap.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  turf.material.map = grassMap;
   slab(scene, shore(7.28, 3.96), 0.09, 0.05, "#cfc98e");
-  const shallows = slab(scene, shore(6.98, 3.71), 0.11, 0.04, "#88c9a1");
-  slab(scene, shore(6.58, 3.36), 0.125, 0.02, "#69c4ae");
-  const water = slab(scene, shore(6.09, 2.98), 0.136, 0.015, "#46ada9");
+  const shallows = slab(scene, shore(6.98, 3.71), 0.136, 0.045, "#299b9e");
+  const tintWater = paintWater(shallows.material);
   const scenery = sculpt(scene);
-  scenery.put("box", "#d5bc87", 0.6, 0.095, 5.45, 15.1, 0.04, 1.36);
-  scenery.put("box", "#d5bc87", -7.43, 0.095, 0.2, 1.05, 0.04, 10.8);
-  scenery.put("box", "#d5bc87", -0.35, 0.095, -4.56, 14.7, 0.04, 0.9);
+  addFootpath(scene);
+  const lighting = eveningLights(scene);
   landscape(scenery.put);
-  for (let i = 0; i < 35; i++) {
-    const x = Math.sin(i * 11.6) * 5.55,
-      z = Math.cos(i * 2.7) * 2.35;
-    if ((x / 6) ** 2 + (z / 2.9) ** 2 < 1)
-      scenery.put("box", "#a1d9be", x, 0.16, z, 0.12 + (i % 5) * 0.13, 0.014, 0.035, 0, (i % 2) * 0.12);
-  }
   scenery.finish();
   const upgrades: Partial<Record<Station, T.Group>> = {};
   function model(id: Station, make: (part: ReturnType<typeof sculpt>["put"]) => void) {
@@ -117,6 +120,47 @@ export function createPond(
     for (const x of [-6.4, -5.26]) p("box", "#986c46", x, 0.61, 0.6, 0.15, 1.25, 0.23);
     p("box", "#594f37", -5.83, 1.09, 0.6, 1.65, 0.16, 0.16);
   });
+  const festival = landmarks.map((_, i) => {
+    const group = new T.Group();
+    const batch = sculpt(group);
+    festivalDecor(batch.put, i + 1);
+    batch.finish();
+    scene.add(group);
+    return group;
+  });
+  const float = new T.Group(),
+    tackle = sculpt(float);
+  tackle.put("ball", "#fff1b3", 0, 0.04, 0, 0.24, 0.24, 0.24);
+  tackle.put("ball", "#ed4a27", 0, 0.126, 0, 0.2, 0.14, 0.2);
+  tackle.put("post", "#e44526", 0, 0.24, 0, 0.041, 0.2, 0.041);
+  tackle.finish();
+  scene.add(float);
+  const rod = sculpt(scene);
+  for (let j = 0; j < 8; j++)
+    rod.put(
+      "post",
+      "#ab772e",
+      -1.55,
+      0.62 + j * 0.16,
+      2.42 - j * 0.123,
+      0.053 - j * 0.003,
+      0.215,
+      0.053 - j * 0.003,
+      -0.61,
+    );
+  rod.finish();
+  const lineGeometry = new T.BufferGeometry().setFromPoints([
+    new T.Vector3(-1.55, 1.83, 1.49),
+    new T.Vector3(-1.52, 0.55, 0.9),
+    new T.Vector3(-1.51, 0.28, 0.62),
+  ]);
+  const lineMaterial = new T.LineBasicMaterial({ color: "#f4e5b8", transparent: true, opacity: 0.8 });
+  const line = new T.Line(lineGeometry, lineMaterial);
+  line.frustumCulled = false;
+  scene.add(line);
+  const linePoints = lineGeometry.getAttribute("position");
+  let casting = false,
+    castAge = 0;
   const wheel = new T.Group();
   scene.add(wheel);
   wheel.position.set(-5.83, 1.08, 0.6);
@@ -126,15 +170,13 @@ export function createPond(
     paddles.put("box", "#bd874e", 0, Math.cos(a) * 0.65, Math.sin(a) * 0.65, 1.02, 0.13, 0.37, a);
     paddles.put("box", "#745237", 0, 0, 0, 0.13, 1.4, 0.09, a);
   }
+  for (const x of [-0.46, 0.46]) {
+    paddles.put("ring", "#af732b", x, 0, 0, 1.58, 1.58, 1.58, 0, 0, Math.PI / 2);
+    paddles.put("post", "#d39746", x, 0, 0, 0.24, 0.19, 0.24, 0, 0, Math.PI / 2);
+  }
   paddles.finish();
 
-  const fishGeometry = new T.IcosahedronGeometry(1, 0),
-    fishMaterial = new T.MeshStandardMaterial({ flatShading: true });
-  const bodies = new T.InstancedMesh(fishGeometry, fishMaterial, 80);
-  const tails = new T.InstancedMesh(fishGeometry, fishMaterial, 80);
-  scene.add(bodies, tails);
-  const colors = ["#f9b75e", "#d3ede1", "#769eaa", "#d58a61"];
-  const species = ["grass", "silver", "bighead", "common"] as const;
+  const schools = fishSchools(scene);
   const ducks = Array.from({ length: 5 }, () => {
     const g = new T.Group(),
       b = sculpt(g);
@@ -183,7 +225,6 @@ export function createPond(
   let swimTime = 0;
   let dirty = true;
   const dummy = new T.Object3D(),
-    color = new T.Color(),
     fps = new RollingFps();
   let farm: Farm | undefined,
     pause = false,
@@ -192,20 +233,21 @@ export function createPond(
     prev = 0,
     time = 0,
     report = 0;
-  let heading = 0.37,
+  let heading = 0.14,
     zoom = 1;
   let aspect = 1;
   function updateCamera() {
     dirty = true;
-    const view = Math.max(8.85, 11.9 / aspect) / zoom;
+    const view = Math.max(8.05, 10.8 / aspect) / zoom;
     Object.assign(camera, { left: -view * aspect, right: view * aspect, top: view, bottom: -view });
     camera.position.set(24 * Math.sin(heading), 22, 24 * Math.cos(heading));
-    camera.lookAt(0, 0.45, 0);
+    camera.lookAt(0, 1.12, 0);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
   function resize() {
-    const w = host.clientWidth, h = host.clientHeight;
+    const w = host.clientWidth,
+      h = host.clientHeight;
     if (!w || !h) return;
     aspect = w / h;
     renderer.setSize(w, h, false);
@@ -239,45 +281,58 @@ export function createPond(
       onFps(measured);
     }
     const dark = night(farm);
-    sun.intensity = dark ? 1.12 : 1.95;
-    sky.intensity = dark ? 1.05 : 1.38;
-    sun.color.set(dark ? "#bfccff" : "#fff0d1");
-    water.material.color.setHSL(0.495 - (farm.algae - 45) * 0.0013, 0.49, dark ? 0.32 : 0.39);
+
+    const hour = farm.time % DAY;
+    const dusk =
+      T.MathUtils.smoothstep(hour, DAY * 0.49, DAY * 0.65) *
+      (1 - T.MathUtils.smoothstep(hour, DAY * 0.89, DAY));
+    sky.intensity = 1.53 - 0.44 * dusk;
+    sky.color.setRGB(0.94 - 0.55 * dusk, 0.98 - 0.38 * dusk, 1);
+    lighting.update(dusk, time, farm.village.stamps);
+    sun.intensity = 1.95 - dusk * 1.19;
+    sun.color.setRGB(1 - dusk * 0.5, 0.89 - dusk * 0.32, 0.69 + dusk * 0.29);
+    tintWater(time, farm.algae);
+    float.visible = line.visible = casting;
+    if (casting) {
+      if (!pause && !reduced) castAge += dt;
+      const arc = reduced ? 1 : Math.min(1, castAge / 0.52);
+      const dip = !reduced && castAge > BITE_AT ? 0.095 * Math.sin((castAge - BITE_AT) * 7) ** 2 : 0;
+      float.position.set(
+        -1.55 + arc * 0.31,
+        1.83 - arc * 1.65 + 0.7 * Math.sin(arc * Math.PI) - dip,
+        1.49 - arc * 1.46,
+      );
+      const { x, y, z } = float.position;
+      linePoints.setXYZ(1, (x - 1.55) / 2, (y + 1.83) / 2 - arc * 0.19, (z + 1.49) / 2);
+      linePoints.setXYZ(2, x, y + 0.22, z);
+      linePoints.needsUpdate = true;
+    }
     const feedX = -3.5,
       feedZ = -1.1;
-    let n = 0;
-    species.forEach((id, k) => {
+    schools.forEach(({ id, body, tail }, k) => {
+      body.count = tail.count = farm!.levels[id] * 4;
       for (let j = 0; j < farm!.levels[id] * 4; j++) {
         const phase = swimTime * (1 + (j % 4) * 0.05) + j * 2.4 + k * 1.53;
-        const cx = Math.sin(j * 3.1 + k * 4.2) * 2.3,
-          cz = Math.cos(j * 2.1 + k) * 0.86;
-        const rx = 1.1 + 0.65 * (j % 3),
+        const cx = Math.sin(j * 2.4 + k * 1.66) * 3.68,
+          cz = Math.cos(j * 2.1 + k) * 1.37;
+        const rx = 1.0 + 0.45 * (j % 3),
           rz = 0.54 + 0.16 * (j % 4);
         const x = (1 - gathering) * cx + gathering * feedX + Math.cos(phase) * rx * (1 - 0.4 * gathering);
         const z = (1 - gathering) * cz + gathering * feedZ + Math.sin(phase) * rz * (1 - 0.4 * gathering);
         const angle = Math.atan2(-rz * Math.cos(phase), -rx * Math.sin(phase));
         dummy.rotation.set(0, angle, 0);
-        dummy.position.set(x, 0.206, z);
-        dummy.scale.set(0.38, 0.085, 0.13);
+        const size = 0.82 + (j % 4) * 0.068 + (k === 2 ? 0.11 : 0);
+        dummy.position.set(x, 0.216, z);
+        dummy.scale.setScalar(size);
         dummy.updateMatrix();
-        bodies.setMatrixAt(n, dummy.matrix);
-        dummy.position.set(x - 0.33 * Math.cos(angle), 0.205, z + 0.33 * Math.sin(angle));
-        dummy.rotation.y += 0.26 * Math.sin(time * 7 + j);
-        dummy.scale.set(0.135, 0.055, 0.145);
+        body.setMatrixAt(j, dummy.matrix);
+        dummy.position.set(x - 0.45 * size * Math.cos(angle), 0.217, z + 0.45 * size * Math.sin(angle));
+        dummy.rotation.y += 0.33 * Math.sin(time * 6 + j);
         dummy.updateMatrix();
-        tails.setMatrixAt(n, dummy.matrix);
-        color.set(colors[k]);
-        bodies.setColorAt(n, color);
-        tails.setColorAt(n, color);
-        n++;
+        tail.setMatrixAt(j, dummy.matrix);
       }
+      body.instanceMatrix.needsUpdate = tail.instanceMatrix.needsUpdate = true;
     });
-    for (const mesh of [bodies, tails]) {
-      mesh.count = n;
-      mesh.frustumCulled = false;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
     for (let i = 0; i < 12; i++) {
       const phase = (time * 0.42 + i * 0.381) % 1;
       const x = i < 4 && gathering > 0.3 ? feedX + Math.sin(i) : Math.sin(i * 5.9) * 4.4;
@@ -361,8 +416,12 @@ export function createPond(
   const wheelZoom = (e: WheelEvent) => {
     if (pause || e.deltaY === 0) return;
     e.preventDefault();
-    const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
-      e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? canvas.clientHeight : 1;
+    const unit =
+      e.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? canvas.clientHeight
+          : 1;
     setZoom(zoom * Math.exp(-e.deltaY * unit * 0.0015));
   };
 
@@ -381,7 +440,7 @@ export function createPond(
   const pinchZoom = (e: TouchEvent) => {
     if (pause || !pinch || e.touches.length !== 2) return;
     e.preventDefault();
-    setZoom(pinch.zoom * touchDistance(e.touches) / pinch.distance);
+    setZoom((pinch.zoom * touchDistance(e.touches)) / pinch.distance);
   };
   canvas.addEventListener("wheel", wheelZoom, { passive: false });
   canvas.addEventListener("touchstart", touchChange, { passive: false });
@@ -393,9 +452,15 @@ export function createPond(
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("lostpointercapture", cancel);
   return {
-    sync(next: Farm, paused: boolean, motion: boolean) {
+    sync(next: Farm, paused: boolean, motion: boolean, fishing: boolean) {
       dirty = true;
-      if (farm?.levels !== next.levels) renderer.shadowMap.needsUpdate = true;
+      if (fishing && !casting) castAge = 0;
+      casting = fishing;
+      festival.forEach((group, i) => {
+        group.visible = next.village.stamps >= landmarks[i].stamps;
+      });
+      if (farm?.levels !== next.levels || farm?.village.stamps !== next.village.stamps)
+        renderer.shadowMap.needsUpdate = true;
       farm = next;
       pause = paused;
       reduced = motion;
@@ -424,6 +489,10 @@ export function createPond(
       });
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      lighting.dispose();
+      grassMap.dispose();
+      lineGeometry.dispose();
+      lineMaterial.dispose();
       sun.shadow.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

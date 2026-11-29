@@ -15,6 +15,7 @@ import {
   Plant,
   Tree,
   Waves,
+  Storefront,
 } from "@phosphor-icons/react";
 import type { GameComponentProps } from "../../types/arcade";
 import {
@@ -32,6 +33,9 @@ import {
 } from "./farm";
 import { useFarm } from "./useFarm";
 import { PondView } from "./PondView";
+import { Angling } from "./Angling";
+import { VillageBook } from "./VillageBook";
+import { carp, catchDetails, currentRequest, landmarks } from "./village";
 import "./pond.css";
 
 const icons = [Leaf, FishSimple, Fish, Waves, Bird, Basket, Fan, Tree];
@@ -46,7 +50,8 @@ export default function MulberryPond({
   audio,
 }: GameComponentProps) {
   const { farm: f, away, status, send } = useFarm(paused);
-  const [panel, setPanel] = useState<"build" | "care">("build");
+  const [panel, setPanel] = useState<"build" | "care" | "village">("build");
+  const [casting, setCasting] = useState(false);
   const [notice, setNotice] = useState("");
   const [reading, setReading] = useState<number | null>(null);
   const [seenAway, setSeenAway] = useState(false);
@@ -67,6 +72,7 @@ export default function MulberryPond({
     if (!next) return;
     void audio.unlock();
     audio.ui();
+    setSeenAway(true);
     setNotice(message);
     if (a.type === "buy" && !level) setSelection(null);
     if (a.type === "fair")
@@ -104,7 +110,28 @@ export default function MulberryPond({
       </header>
       <div className="pond-body">
         <div className="pond-main">
-          <PondView farm={f} paused={paused} settings={settings} onFeed={feed} onFps={onFps} />
+          <PondView
+            casting={casting}
+            farm={f}
+            paused={paused}
+            settings={settings}
+            onFeed={feed}
+            onFps={onFps}
+          />
+          <Angling
+            paused={busy}
+            relaxed={settings.reducedMotion}
+            stocked={carp.filter((s) => f.levels[s.id] > 0).map((s) => s.id)}
+            onCast={setCasting}
+            onLand={(perfect, lure) => {
+              const { species, cm, reward } = catchDetails(f, perfect, lure);
+              const next = send({ type: "catch", serial: f.village.catches, perfect, lure });
+              if (!next) return "Cast again when the farm is ready.";
+              void audio.unlock();
+              audio.ui();
+              return `${perfect ? "Perfect catch! " : ""}${species.name}, ${cm} cm · +${reward} coins${cm > f.village.records[species.id].longest ? " · New record!" : ""}`;
+            }}
+          />
           <div className="pond-dock">
             <button disabled={busy || f.fed > 0} onClick={feed}>
               <Leaf weight="duotone" />
@@ -139,6 +166,13 @@ export default function MulberryPond({
             <button aria-pressed={panel === "care"} onClick={() => setPanel("care")}>
               <Drop />
               Pond care
+            </button>
+            <button aria-pressed={panel === "village"} onClick={() => setPanel("village")}>
+              <Storefront />
+              Village
+              {f.village.progress === currentRequest(f.village).target && (
+                <span className="village-ready" aria-label="Reward ready" />
+              )}
             </button>
           </div>
           {panel === "build" ? (
@@ -201,6 +235,20 @@ export default function MulberryPond({
                 </button>
               </div>
             </>
+          ) : panel === "village" ? (
+            <VillageBook
+              v={f.village}
+              busy={busy}
+              claim={() => {
+                const reward = landmarks.find((l) => l.stamps === f.village.stamps + 1);
+                perform(
+                  { type: "claim", stamp: f.village.stamps },
+                  reward
+                    ? `${reward.name} opened. Farm income increased!`
+                    : "Village request delivered. Stamp earned.",
+                );
+              }}
+            />
           ) : (
             <>
               <div className="pond-section-title">
@@ -222,6 +270,7 @@ export default function MulberryPond({
                 className="pond-line"
                 disabled={busy}
                 onClick={() => {
+                  send({ type: "sample" });
                   setReading(clarity(f));
                   audio.ui();
                 }}

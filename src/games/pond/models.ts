@@ -1,10 +1,13 @@
 import * as T from "three";
+import { foldedLeaf, orchard, gardenDetails } from "./garden";
 import { seededRandom } from "../../engine/math";
 
 // Static pieces share geometry, material and a draw call per primitive.
 export function sculpt(parent: T.Object3D) {
   const shapes = {
     box: new T.BoxGeometry(),
+    leaf: foldedLeaf(),
+    ring: new T.TorusGeometry(0.46, 0.045, 5, 18).rotateX(Math.PI / 2),
     stone: new T.DodecahedronGeometry(0.5),
     ball: new T.IcosahedronGeometry(0.5, 1),
     post: new T.CylinderGeometry(0.5, 0.54, 1, 9),
@@ -74,36 +77,56 @@ export function house(p: Put, x: number, z: number, s: number, roof: string, bas
     add("box", wood, -1.45, 1.05, side * 0.74, 0.1, 1.75, 0.1);
     add("post", "#a03429", side * 1.59, 1.57, 1.33, 0.34, 0.4, 0.34);
     add("post", "#ebba59", side * 1.59, 1.31, 1.33, 0.12, 0.14, 0.12);
-    add("box", roof, 0, 2.19, side * 0.72, 3.65, 0.19, 1.8, side * 0.43);
-    for (let i = -7; i <= 7; i++)
-      add("box", roof, i * 0.244, 2.3, side * 0.72, 0.071, 0.11, 1.83, side * 0.43);
+    // Rows overlap like glazed clay tiles. The eaves lift toward the gable ends.
+    add("box", roof, 0, 2.2, side * 0.72, 3.68, 0.15, 1.84, side * 0.43);
+    for (let col = -8; col <= 8; col++)
+      for (let row = 0; row < 5; row++) {
+        const edge = Math.abs(col / 8) ** 4;
+        const dz = 0.14 + row * 0.325,
+          y = 2.61 - dz * 0.45 + edge * 0.15 + Math.max(0, row - 2) * 0.036;
+        const shade = new T.Color(roof).offsetHSL(
+          0,
+          (row % 3) * 0.025,
+          ((col + row + 9) % 4) * 0.026 - 0.035,
+        );
+        add("box", "#5b644e", col * 0.222, y - 0.075, side * dz, 0.23, 0.09, 0.46, side * 0.37);
+        add(
+          "post",
+          "#" + shade.getHexString(),
+          col * 0.222,
+          y,
+          side * dz,
+          0.24,
+          0.47,
+          0.16,
+          Math.PI / 2 + side * 0.38,
+        );
+      }
     add("box", wood, 0, 1.83, side * 1.52, 3.65, 0.12, 0.14);
   }
-  add("box", "#37544c", 0, 2.62, 0, 3.85, 0.17, 0.24);
+  for (const end of [-1, 1]) {
+    for (let j = 0; j < 8; j++) {
+      const y = 1.98 + j * 0.077;
+      add("box", j % 2 ? "#b99059" : "#d1ac70", end * 1.39, y, 0, 0.13, 0.082, 2.22 - j * 0.26);
+    }
+    add("box", wood, end * 1.46, 1.69, 0, 0.13, 0.14, 2.23);
+    add("box", "#448879", end * 1.46, 1.08, 0, 0.09, 0.7, 0.77);
+    for (let j = -1; j <= 1; j++) add("box", cream, end * 1.52, 1.07, j * 0.24, 0.04, 0.69, 0.05);
+    add("box", cream, end * 1.53, 1.06, 0, 0.04, 0.05, 0.77);
+  }
+  for (let i = 0; i < 6; i++) add("box", "#ba8b54", -0.285 + i * 0.111, 0.91, 1.21, 0.025, 1.26, 0.026);
+  add("ball", "#e3bd67", 0.23, 0.87, 1.24, 0.086, 0.086, 0.073);
+  for (const xx of [-1.24, 1.24]) {
+    add("post", wood, xx, 0.94, 1.52, 0.14, 1.71, 0.14);
+    for (let j = 0; j < 3; j++) add("box", "#975e34", xx - 0.23 + j * 0.23, 1.17, 1.18, 0.055, 0.63, 0.09);
+  }
+  for (let i = 0; i < 3; i++)
+    add("box", "#c69a69", 0, 0.19 - i * 0.045, 1.44 + i * 0.22, 1.04 + i * 0.21, 0.16, 0.3);
+  add("box", "#37544c", 0, 2.72, 0, 3.85, 0.17, 0.24);
   for (const dx of [-1.85, 1.85]) add("box", roof, dx, 2.72, 0, 0.28, 0.17, 0.24, 0, 0, Math.sign(dx) * 0.45);
 }
 export function tree(p: Put, x: number, z: number, s: number, fruit = false) {
-  p("post", wood, x, 0.9 * s, z, 0.36 * s, 1.8 * s, 0.4 * s);
-  p("post", wood, x + 0.25 * s, 1.4 * s, z, 0.18 * s, 0.9 * s, 0.19 * s, 0, 0, -0.55);
-  for (const [dx, dy, dz, size, color] of [
-    [-0.48, 1.9, -0.15, 1.4, "#43875c"],
-    [0.47, 2.05, 0.1, 1.65, "#68a154"],
-    [0, 2.62, -0.07, 1.55, "#84af57"],
-    [-0.25, 2, 0.53, 1.3, "#579e65"],
-  ] as const)
-    p("stone", color, x + dx * s, dy * s, z + dz * s, size * s, size * 0.95 * s, size * s, 0, x);
-  if (fruit)
-    for (let j = 0; j < 8; j++)
-      p(
-        "ball",
-        "#883f58",
-        x + Math.sin(j * 4) * s * 0.75,
-        (2 + 0.24 * Math.sin(j)) * s,
-        z + Math.cos(j * 4) * s * 0.72,
-        0.16 * s,
-        0.22 * s,
-        0.16 * s,
-      );
+  orchard(p, x, z, s, fruit);
 }
 export function dock(p: Put, x: number, z: number, n: number) {
   for (let i = 0; i < n; i++) p("box", i % 2 ? rail : "#d9a973", x, 0.37, z + i * 0.32, 1.43, 0.16, 0.29);
@@ -119,7 +142,8 @@ export function crate(p: Put, x: number, z: number, s = 1) {
   p("box", "#edd39b", x, 0.42 * s, z + 0.39 * s, 0.1 * s, 0.92 * s, 0.06 * s, 0, 0, -0.86);
 }
 export function landscape(p: Put) {
-  house(p, -5, -4.9, 1.13, "#427a73");
+  house(p, -5.15, -4.88, 1.27, "#197b82");
+  gardenDetails(p);
   dock(p, -4.95, -3.6, 9);
   crate(p, -2.6, -4.1);
   crate(p, -2, -4.8, 0.75);
@@ -154,7 +178,7 @@ export function landscape(p: Put) {
     [-8, 3, 1.15],
     [8, 2.4, 0.92],
   ])
-    tree(p, x, z, s);
+    tree(p, x, z, s, x < -7 || x > 7);
   for (const z of [-6.55, 6.3]) {
     for (let i = -3; i <= 3; i++) {
       const x = i * 2;
