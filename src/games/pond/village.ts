@@ -1,3 +1,4 @@
+import { buildings, buildingLevel, recordRate } from "./buildings";
 import { seededRandom } from "../../engine/math";
 import type { Farm } from "./farm";
 
@@ -77,14 +78,18 @@ export const requests = [
 ] as const;
 export const landmarks = [
   {
-    stamps: 1,
-    name: "Lantern walk",
+    id: "lantern",
+    ...buildings.lantern,
     job: "Night watch estimates dawn oxygen. Red lanterns warn of a low reading.",
   },
-  { stamps: 3, name: "Tea boat", job: "The boat pays an extra quarter of the order size for a full crate." },
   {
-    stamps: 6,
-    name: "Festival pavilion",
+    id: "boat",
+    ...buildings.boat,
+    job: "The boat pays an extra quarter of the order size for a full crate.",
+  },
+  {
+    id: "pavilion",
+    ...buildings.pavilion,
     job: "Beat an existing species record to earn 2 extra coins per centimetre gained.",
   },
 ] as const;
@@ -106,8 +111,13 @@ export function catchDetails(f: Farm, perfect: boolean, lure?: Carp) {
   );
   const previous = f.village.records[species.id].longest;
   const recordPrize =
-    f.village.stamps >= landmarks[2].stamps && previous > 0 ? 2 * Math.max(0, cm - previous) : 0;
-  return { species, cm, recordPrize, reward: Math.round(cm * (perfect ? 0.85 : 0.5)) + recordPrize };
+    f.village.stamps >= landmarks[2].stamps && previous > 0 ? recordRate(f) * Math.max(0, cm - previous) : 0;
+  return {
+    species,
+    cm,
+    recordPrize,
+    reward: Math.round(cm * (perfect ? 0.85 : 0.5)) + recordPrize + 5 * (buildingLevel(f, "jetty") - 1),
+  };
 }
 
 export const BITE_AT = 0.95;

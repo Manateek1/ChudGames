@@ -1,3 +1,11 @@
+import {
+  buildingLevel,
+  buildingPrice,
+  freightPercent,
+  MAX_BUILDING_LEVEL,
+  readBuildingLevels,
+  type Building,
+} from "./buildings";
 import { fishYield, MIX_TARGET, nextOxygen, OXYGEN_MAX } from "./oxygen";
 import { clamp } from "../../engine/math";
 
@@ -79,6 +87,7 @@ export const SAVE_KEY = "chudgames.mulberry-pond.v1";
 export type Manure = 0 | 1 | 2;
 export interface Farm {
   levels: Levels;
+  buildingLevels: Partial<Record<Building, number>>;
   village: Village;
   coins: number;
   sales: number;
@@ -98,6 +107,7 @@ export interface Farm {
 }
 
 export const newFarm = (): Farm => ({
+  buildingLevels: {},
   levels: { grass: 1, silver: 0, bighead: 0, common: 0, ducks: 0, nursery: 0, wheel: 0, dike: 0 },
   village: newVillage(),
   coins: 65,
@@ -147,7 +157,12 @@ export function saleRate(f: Farm) {
     l.silver * (1 + f.algae / 18) +
     l.bighead * (2 + f.fleas / 10) +
     l.common * (4 + f.silt / 12);
-  const fishSales = fish * oxygenFactor * survival * (f.fed ? 1.7 : 1) * (1 + 0.08 * l.nursery);
+  const fishSales =
+    fish *
+    oxygenFactor *
+    survival *
+    (f.fed ? 1.7 + 0.1 * (buildingLevel(f, "farmhouse") - 1) : 1) *
+    (1 + 0.08 * l.nursery);
   return (
     (fishSales + 6 * l.ducks + (f.compost > 0 ? 10 * l.dike : 0)) *
     (1 + 0.2 * f.seasons) *
@@ -171,12 +186,19 @@ export function upgradeEffect(f: Farm, id: Station) {
 
 export const orderSize = (f: Farm) => 24 + 8 * Object.values(f.levels).reduce((sum, level) => sum + level, 0);
 export const freightBonus = (f: Farm) =>
-  f.village.stamps >= landmarks[1].stamps && f.harvest >= orderSize(f) ? Math.floor(orderSize(f) / 4) : 0;
+  f.village.stamps >= landmarks[1].stamps && f.harvest >= orderSize(f)
+    ? Math.floor((orderSize(f) * freightPercent(f)) / 100)
+    : 0;
 export const harvestValue = (f: Farm) =>
-  Math.floor(f.harvest) + (f.harvest >= orderSize(f) ? Math.floor(orderSize(f) / 2) : 0) + freightBonus(f);
+  Math.floor(f.harvest) +
+  (f.harvest >= orderSize(f)
+    ? Math.floor((orderSize(f) * (50 + 10 * (buildingLevel(f, "market") - 1))) / 100)
+    : 0) +
+  freightBonus(f);
 export type Action =
   | { type: "guide"; open: boolean }
-  | { type: "buy"; index: number }
+  | { type: "buy"; index: number; level?: number }
+  | { type: "improve"; id: Building; level: number }
   | { type: "catch"; serial: number; perfect: boolean; lure?: Carp }
   | { type: "claim"; stamp: number }
   | { type: "manure"; value: Manure }
@@ -196,16 +218,31 @@ function applyAction(f: Farm, a: Exclude<Action, { type: "guide" }>): Farm {
   switch (a.type) {
     case "buy": {
       const s = stations[a.index];
-      if (!s || !unlocked(f, a.index) || f.levels[s.id] >= MAX_LEVEL || f.coins < price(f, a.index)) return f;
+      if (
+        !s ||
+        (a.level !== undefined && f.levels[s.id] !== a.level) ||
+        !unlocked(f, a.index) ||
+        f.levels[s.id] >= MAX_LEVEL ||
+        f.coins < price(f, a.index)
+      )
+        return f;
       return {
         ...f,
         coins: f.coins - price(f, a.index),
         levels: { ...f.levels, [s.id]: f.levels[s.id] + 1 },
       };
     }
-    case "mix":
+    case "improve": {
+      const level = buildingLevel(f, a.id),
+        cost = buildingPrice(f, a.id);
+      if (level !== a.level || level === 0 || level >= MAX_BUILDING_LEVEL || f.coins < cost) return f;
+      return { ...f, coins: f.coins - cost, buildingLevels: { ...f.buildingLevels, [a.id]: level + 1 } };
+    }
+    case "mix": {
       if (f.mixCooldown > 0) return f;
-      return { ...f, oxygen: f.oxygen + clamp(MIX_TARGET - f.oxygen, -22, 22), mixCooldown: 10 };
+      const power = 22 + 5 * Math.max(0, buildingLevel(f, "lantern") - 1);
+      return { ...f, oxygen: f.oxygen + clamp(MIX_TARGET - f.oxygen, -power, power), mixCooldown: 10 };
+    }
     case "feed":
       return f.fed > 0 || fishYield(f.oxygen) === 0
         ? f
@@ -262,7 +299,13 @@ function applyAction(f: Farm, a: Exclude<Action, { type: "guide" }>): Farm {
     }
     case "fair":
       return fairReady(f)
-        ? { ...newFarm(), seasons: f.seasons + 1, village: f.village, lesson: f.lesson }
+        ? {
+            ...newFarm(),
+            seasons: f.seasons + 1,
+            village: f.village,
+            buildingLevels: f.buildingLevels,
+            lesson: f.lesson,
+          }
         : f;
   }
 }
@@ -324,14 +367,14 @@ export function restore(raw: string | null, now: number) {
     if (data?.version !== 1 || !Number.isFinite(data.at) || !data.farm) return fresh();
     const f: Farm = {
       ...data.farm,
+      buildingLevels: readBuildingLevels(data.farm.buildingLevels),
       lesson: data.farm.lesson ?? 0,
       mixCooldown: data.farm.mixCooldown ?? 0,
       village: readVillage(data.farm.village),
     };
-    const numbers = Object.keys(newFarm()).filter((k) => k !== "levels" && k !== "village") as Exclude<
-      keyof Farm,
-      "levels" | "village"
-    >[];
+    const numbers = Object.keys(newFarm()).filter(
+      (k) => k !== "levels" && k !== "village" && k !== "buildingLevels",
+    ) as Exclude<keyof Farm, "levels" | "village" | "buildingLevels">[];
     if (numbers.some((k) => !Number.isFinite(f[k]) || f[k] < 0 || f[k] > Number.MAX_SAFE_INTEGER))
       return fresh();
     if (

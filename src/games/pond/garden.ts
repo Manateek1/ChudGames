@@ -187,7 +187,7 @@ export function orchard(p: Put, x: number, z: number, s: number, fruit: boolean)
     }
   }
 }
-export function gardenDetails(p: Put) {
+export function gardenDetails(p: Put, jetty: Put) {
   const rand = seededRandom(9181);
   for (const [x, z, s, c] of [
     [-3.55, -4, 0.86, "#ab3751"],
@@ -202,11 +202,11 @@ export function gardenDetails(p: Put) {
     basket(p, x, z, s, c);
   // A broad jetty faces the player, with mooring ropes and a fishing station.
   for (let i = 0; i < 10; i++)
-    p("box", i % 3 ? "#bf874d" : "#d4a259", -2, 0.36, 4.26 - i * 0.255, 1.62, 0.13, 0.24, 0, 0.045);
+    jetty("box", i % 3 ? "#bf874d" : "#d4a259", -2, 0.36, 4.26 - i * 0.255, 1.62, 0.13, 0.24, 0, 0.045);
   for (const xx of [-2.72, -1.28])
     for (const zz of [2.04, 4.24]) {
-      p("post", "#82552d", xx, 0.29, zz, 0.18, 0.92, 0.18);
-      for (let j = 0; j < 3; j++) p("ring", "#d0b278", xx, 0.52 + j * 0.04, zz, 0.24, 0.18, 0.24);
+      jetty("post", "#82552d", xx, 0.29, zz, 0.18, 0.92, 0.18);
+      for (let j = 0; j < 3; j++) jetty("ring", "#d0b278", xx, 0.52 + j * 0.04, zz, 0.24, 0.18, 0.24);
     }
   for (let i = 0; i < 4; i++)
     p("box", "#b4a37f", -0.65 + i * 0.37, 0.15, 4.38, 0.42, 0.08, 0.57, 0, -0.23 + i * 0.15);

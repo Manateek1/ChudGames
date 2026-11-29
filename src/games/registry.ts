@@ -444,7 +444,7 @@ export const gameRegistry: GameDefinition[] = [
     genre: "tycoon",
     shortDescription: "Raise carp, cast from the jetty and trade with the village.",
     description: "Run a hillside carp farm from above. Raise four carp species, land a record catch, and earn a lantern walk and floating tea boat for the village.",
-    controls: ["Tap the pond or Scatter grass to boost sales", "Drag to rotate. Scroll or pinch to zoom", "Cast a line, then reel in the green band", "Esc or P to pause"],
+    controls: ["Click a fish or building to inspect and upgrade. Tap open water to feed", "Drag to rotate. Scroll or pinch to zoom", "Cast a line, then reel in the green band", "Esc or P to pause"],
     tutorial: [
       "Open Pond school for six hands-on lessons with your own fish. Mix the water, feed your carp and ship a crate.",
       "Keep oxygen in the green range for full fish income. Select the oxygen gauge to check your pond or mix the surface.",

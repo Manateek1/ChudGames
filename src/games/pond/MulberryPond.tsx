@@ -176,6 +176,8 @@ export default function MulberryPond({
       <div className="pond-body">
         <div className="pond-main">
           <PondView
+            busy={busy}
+            onUpgrade={perform}
             casting={casting}
             farm={f}
             paused={paused}
@@ -328,7 +330,7 @@ export default function MulberryPond({
             </>
           ) : panel === "village" ? (
             <VillageBook
-              v={f.village}
+              farm={f}
               busy={busy}
               claim={() => {
                 const reward = landmarks.find((l) => l.stamps === f.village.stamps + 1);
