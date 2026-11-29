@@ -456,3 +456,211 @@
   color: #873e28;
   background: #ffe2bb;
 }
+
+.pond-head {
+  background: linear-gradient(110deg, #174d40, #146654 68%, #264c38);
+}
+.pond-view {
+  min-height: clamp(430px, 37vw, 540px);
+  background: radial-gradient(ellipse at 50% 46%, #fcf3c6, #c8dca5 82%, #b7d3a8);
+}
+.pond-view.pond-night {
+  background: radial-gradient(ellipse at 52% 40%, #a0c3bf, #74949c 72%, #688997);
+}
+.pond-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pond-tabs button {
+  gap: 4px;
+}
+.pond-angling {
+  background: #f6f0d6;
+  padding: 9px 14px;
+  border-top: 1px solid #caceab;
+}
+.rod-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mulberry .rod-control button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  background: #195c50;
+  color: #fff9dd;
+  padding: 7px 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.rod-control button svg {
+  font-size: 22px;
+  color: #f6cc75;
+}
+.rod-control span {
+  font-size: 13px;
+  line-height: 1.4;
+  color: #3d5849;
+}
+.rod-meter {
+  background: #c1b895;
+  height: 10px;
+  border-radius: 9px;
+  position: relative;
+  margin: 10px 3px 2px;
+}
+.rod-meter i,
+.rod-meter b,
+.rod-meter span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.rod-meter i {
+  left: 42%;
+  width: 46%;
+  background: #399369;
+}
+.rod-meter b {
+  left: 62%;
+  width: 12%;
+  background: #efb545;
+}
+.rod-meter span {
+  width: 4px;
+  background: #162f29;
+  top: -4px;
+  bottom: -4px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px white;
+}
+.village-pages {
+  display: flex;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.village-pages button {
+  padding: 5px 1px;
+  font-size: 13px;
+  color: #637163;
+  border-bottom: 2px solid transparent;
+}
+.village-pages button[aria-pressed="true"] {
+  color: #185745;
+  font-weight: 700;
+  border-color: #22845a;
+}
+.village-order {
+  padding: 13px 14px;
+  border: 1px solid #dcc699;
+  border-radius: 4px 13px 4px 4px;
+  background: #fff4d8;
+}
+.village-order > svg {
+  float: right;
+  color: #ad7536;
+  font-size: 27px;
+}
+.village-order small {
+  font-size: 11px;
+  color: #6e5e40;
+}
+.village-order h4 {
+  font-size: 22px;
+  margin: 5px 0 7px;
+}
+.village-order p,
+.village-next {
+  font-size: 13px;
+}
+.village-order progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #258769;
+}
+.village-order > div,
+.village-order > div span:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+}
+.village-next,
+.village-bonus {
+  display: block;
+  margin-top: 10px;
+}
+.village-ready {
+  width: 6px;
+  height: 6px;
+  background: #eda93d;
+  border-radius: 50%;
+}
+.village-records > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.village-records > div > svg {
+  font-size: 29px;
+}
+.village-records small {
+  display: block;
+  color: #59685b;
+}
+.village-records b {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .pond-view {
+    min-height: clamp(280px, 72vw, 420px);
+  }
+  .pond-angling {
+    padding: 8px 10px;
+  }
+  .rod-control {
+    gap: 8px;
+  }
+  .rod-control span {
+    font-size: 12px;
+  }
+}
+
+.rod-lure {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: #52634e;
+  font-size: 12px;
+}
+.rod-lure select {
+  max-width: 145px;
+  border: 1px solid #c3caac;
+  background: #fff8e5;
+  color: #294b3e;
+  border-radius: 6px;
+  padding: 5px 3px;
+}
+@media (max-width: 760px) {
+  .rod-control {
+    flex-wrap: wrap;
+  }
+  .rod-control > span {
+    flex: 1;
+    min-width: 120px;
+  }
+  .rod-lure {
+    width: 100%;
+    margin-left: 0;
+  }
+}

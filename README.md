@@ -33,7 +33,7 @@ ChudGames is a React + Vite + TypeScript game launcher with 13 playable games in
 
 BuildBlox is a single-player voxel sandbox with Survival expeditions and a Building mode. Drive through its gate on the west side of the island, choose New world, and enter an optional unsigned 64-bit seed. The in-game handbook covers crafting, biomes, creatures and devices. Worlds autosave to IndexedDB on this browser. Saved worlds also opens older BuildBlox saves in their original ruleset.
 
-Mulberry Pond is an overhead carp-farming tycoon. Stock four carp species, manage duck manure and nighttime oxygen, and turn silt into silk. Enter the harvest fair for a more profitable new season. Your browser saves the farm and credits up to four hours of income between visits.
+Mulberry Pond is an overhead carp-farming tycoon. Stock four carp species, manage duck manure and nighttime oxygen, and turn silt into silk. Cast from the fishing jetty to record carp lengths, and fill village requests to open the lantern walk, tea boat and festival pavilion. Enter the harvest fair for a more profitable new season. Your browser saves the farm and credits up to four hours of income between visits.
 
 ## How to Add a New Game
 

@@ -1,5 +1,16 @@
 import { clamp } from "../../engine/math";
 
+import {
+  catchDetails,
+  credit,
+  currentRequest,
+  newVillage,
+  readVillage,
+  villageBonus,
+  type Village,
+  type Carp,
+} from "./village";
+
 export const stations = [
   {
     id: "grass",
@@ -59,6 +70,7 @@ export const SAVE_KEY = "chudgames.mulberry-pond.v1";
 export type Manure = 0 | 1 | 2;
 export interface Farm {
   levels: Levels;
+  village: Village;
   coins: number;
   sales: number;
   time: number;
@@ -76,6 +88,7 @@ export interface Farm {
 
 export const newFarm = (): Farm => ({
   levels: { grass: 1, silver: 0, bighead: 0, common: 0, ducks: 0, nursery: 0, wheel: 0, dike: 0 },
+  village: newVillage(),
   coins: 65,
   sales: 0,
   time: 0,
@@ -109,15 +122,21 @@ export function saleRate(f: Farm) {
     l.bighead * (2 + f.fleas / 10) +
     l.common * (4 + f.silt / 12);
   const fishSales = fish * oxygenFactor * survival * (f.fed ? 1.7 : 1) * (1 + 0.08 * l.nursery);
-  return (fishSales + 6 * l.ducks + (f.compost > 0 ? 10 * l.dike : 0)) * (1 + 0.2 * f.seasons);
+  return (
+    (fishSales + 6 * l.ducks + (f.compost > 0 ? 10 * l.dike : 0)) *
+    (1 + 0.2 * f.seasons) *
+    (1 + villageBonus(f.village) / 100)
+  );
 }
 export const orderSize = (f: Farm) => 24 + 8 * Object.values(f.levels).reduce((sum, level) => sum + level, 0);
 export const harvestValue = (f: Farm) =>
   Math.floor(f.harvest) + (f.harvest >= orderSize(f) ? Math.floor(orderSize(f) / 2) : 0);
 export type Action =
   | { type: "buy"; index: number }
+  | { type: "catch"; serial: number; perfect: boolean; lure?: Carp }
+  | { type: "claim"; stamp: number }
   | { type: "manure"; value: Manure }
-  | { type: "feed" | "ship" | "dredge" | "fair" };
+  | { type: "feed" | "ship" | "dredge" | "fair" | "sample" };
 export const fairReady = (f: Farm) => f.levels.dike > 0 && f.silk >= 40 && f.coins >= 3000;
 export function act(f: Farm, a: Action): Farm {
   switch (a.type) {
@@ -131,7 +150,7 @@ export function act(f: Farm, a: Action): Farm {
       };
     }
     case "feed":
-      return f.fed > 0 ? f : { ...f, fed: 12 };
+      return f.fed > 0 ? f : { ...f, fed: 12, village: credit(f.village, "feed", 1) };
     case "ship": {
       const bonus = harvestValue(f);
       return bonus < 1
@@ -141,14 +160,49 @@ export function act(f: Farm, a: Action): Farm {
             coins: f.coins + bonus,
             sales: f.sales + bonus,
             harvest: f.harvest - Math.floor(f.harvest),
+            village:
+              currentRequest(f.village).event === "fullCrate" && f.harvest >= orderSize(f)
+                ? credit(f.village, "fullCrate", 1)
+                : credit(f.village, "ship", bonus),
           };
     }
     case "manure":
       return f.levels.ducks ? { ...f, manure: a.value } : f;
     case "dredge":
       return f.silt < 20 ? f : { ...f, silt: 5, compost: Math.min(100, f.compost + f.silt - 5) };
+    case "sample": {
+      const village = credit(f.village, "sample", 1);
+      return village === f.village ? f : { ...f, village };
+    }
+    case "catch": {
+      const v = f.village;
+      if (a.serial !== v.catches) return f;
+      const { species, cm, reward } = catchDetails(f, a.perfect, a.lure);
+      const record = v.records[species.id];
+      const records = {
+        ...v.records,
+        [species.id]: { count: record.count + 1, longest: Math.max(record.longest, cm) },
+      };
+      return {
+        ...f,
+        coins: f.coins + reward,
+        sales: f.sales + reward,
+        village: { ...credit(v, "catch", 1), catches: v.catches + 1, records },
+      };
+    }
+    case "claim": {
+      const v = f.village,
+        r = currentRequest(v);
+      if (a.stamp !== v.stamps || v.progress < r.target) return f;
+      return {
+        ...f,
+        coins: f.coins + r.reward,
+        sales: f.sales + r.reward,
+        village: { ...v, stamps: v.stamps + 1, progress: 0 },
+      };
+    }
     case "fair":
-      return fairReady(f) ? { ...newFarm(), seasons: f.seasons + 1 } : f;
+      return fairReady(f) ? { ...newFarm(), seasons: f.seasons + 1, village: f.village } : f;
   }
 }
 
@@ -194,8 +248,11 @@ export function restore(raw: string | null, now: number) {
   try {
     const data = JSON.parse(raw ?? "null");
     if (data?.version !== 1 || !Number.isFinite(data.at) || !data.farm) return fresh();
-    const f = data.farm as Farm;
-    const numbers = Object.keys(newFarm()).filter((k) => k !== "levels") as Exclude<keyof Farm, "levels">[];
+    const f: Farm = { ...data.farm, village: readVillage(data.farm.village) };
+    const numbers = Object.keys(newFarm()).filter((k) => k !== "levels" && k !== "village") as Exclude<
+      keyof Farm,
+      "levels" | "village"
+    >[];
     if (numbers.some((k) => !Number.isFinite(f[k]) || f[k] < 0 || f[k] > Number.MAX_SAFE_INTEGER))
       return fresh();
     if (
