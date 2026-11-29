@@ -194,19 +194,29 @@ export function createPond(
     report = 0;
   let heading = 0.37,
     zoom = 1;
-  function resize() {
-    const w = host.clientWidth,
-      h = host.clientHeight;
-    if (!w || !h) return;
+  let aspect = 1;
+  function updateCamera() {
     dirty = true;
-    renderer.setSize(w, h, false);
-    const aspect = w / h,
-      view = Math.max(8.85, 11.9 / aspect) / zoom;
+    const view = Math.max(8.85, 11.9 / aspect) / zoom;
     Object.assign(camera, { left: -view * aspect, right: view * aspect, top: view, bottom: -view });
     camera.position.set(24 * Math.sin(heading), 22, 24 * Math.cos(heading));
     camera.lookAt(0, 0.45, 0);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+  }
+  function resize() {
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h) return;
+    aspect = w / h;
+    renderer.setSize(w, h, false);
+    updateCamera();
+  }
+  function setZoom(value: number) {
+    const next = clamp(value, 0.8, 1.55);
+    if (next !== zoom) {
+      zoom = next;
+      updateCamera();
+    }
   }
   const observer = new ResizeObserver(resize);
   observer.observe(host);
@@ -320,12 +330,12 @@ export function createPond(
     canvas.setPointerCapture(e.pointerId);
   };
   const move = (e: PointerEvent) => {
-    if (!drag || drag.id !== e.pointerId) return;
+    if (pause || !drag || drag.id !== e.pointerId) return;
     const dx = e.clientX - drag.x;
     if (Math.hypot(dx, e.clientY - drag.y) > 6) drag.moved = true;
     if (drag.moved) {
       heading = drag.start - dx * 0.009;
-      resize();
+      updateCamera();
     }
   };
   const up = (e: PointerEvent) => {
@@ -348,6 +358,36 @@ export function createPond(
   const cancel = () => {
     drag = null;
   };
+  const wheelZoom = (e: WheelEvent) => {
+    if (pause || e.deltaY === 0) return;
+    e.preventDefault();
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
+      e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? canvas.clientHeight : 1;
+    setZoom(zoom * Math.exp(-e.deltaY * unit * 0.0015));
+  };
+
+  // Handle a two-finger zoom while retaining one-finger vertical page scrolling.
+  let pinch: { distance: number; zoom: number } | null = null;
+  const touchDistance = (touches: TouchList) =>
+    Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+  const touchChange = (e: TouchEvent) => {
+    pinch = null;
+    if (e.touches.length > 1) drag = null;
+    if (pause || e.touches.length !== 2) return;
+    e.preventDefault();
+    const distance = touchDistance(e.touches);
+    if (distance > 0) pinch = { distance, zoom };
+  };
+  const pinchZoom = (e: TouchEvent) => {
+    if (pause || !pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    setZoom(pinch.zoom * touchDistance(e.touches) / pinch.distance);
+  };
+  canvas.addEventListener("wheel", wheelZoom, { passive: false });
+  canvas.addEventListener("touchstart", touchChange, { passive: false });
+  canvas.addEventListener("touchmove", pinchZoom, { passive: false });
+  canvas.addEventListener("touchend", touchChange);
+  canvas.addEventListener("touchcancel", touchChange);
   canvas.addEventListener("pointerdown", down);
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", up);
@@ -361,14 +401,14 @@ export function createPond(
       reduced = motion;
       for (const id of Object.keys(upgrades) as Station[]) upgrades[id]!.visible = Boolean(next.levels[id]);
     },
-    camera(turn: number, scale: number) {
-      heading += turn;
-      zoom = clamp(zoom + scale, 0.8, 1.55);
-      resize();
-    },
     dispose() {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      canvas.removeEventListener("wheel", wheelZoom);
+      canvas.removeEventListener("touchstart", touchChange);
+      canvas.removeEventListener("touchmove", pinchZoom);
+      canvas.removeEventListener("touchend", touchChange);
+      canvas.removeEventListener("touchcancel", touchChange);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
