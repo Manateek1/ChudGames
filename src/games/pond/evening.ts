@@ -40,6 +40,10 @@ export function eveningLights(scene: T.Scene) {
       0.95,
     ),
   );
+  const watchMaterial = material.clone();
+  festival.forEach((s) => {
+    s.material = watchMaterial;
+  });
   const random = seededRandom(213);
   const flies = Array.from({ length: 21 }, () => {
     const x = (random() - 0.5) * 14,
@@ -48,10 +52,12 @@ export function eveningLights(scene: T.Scene) {
     return { glow: lantern(x, 0.6, z, 0.15), x, z, phase };
   });
   return {
-    update(dusk: number, time: number, stamps: number) {
-      group.visible = dusk > 0.08;
+    update(dusk: number, time: number, stamps: number, lowDawn: boolean) {
+      group.visible = dusk > 0.08 || lowDawn;
       if (!group.visible) return;
       material.opacity = dusk;
+      watchMaterial.opacity = lowDawn ? 1 : dusk;
+      watchMaterial.color.setHex(lowDawn ? 0xff382b : 0xffffff);
       festival.forEach((s) => {
         s.visible = stamps >= 1;
       });
@@ -63,6 +69,7 @@ export function eveningLights(scene: T.Scene) {
     },
     dispose() {
       map.dispose();
+      watchMaterial.dispose();
       material.dispose();
     },
   };

@@ -39,6 +39,14 @@ describe("Mulberry Pond", () => {
     expect(sold.coins - grown.coins).toBeCloseTo(Math.floor(grown.harvest));
     expect(act(sold, { type: "ship" })).toBe(sold);
   });
+  it("connects grass scraps and flea grazing to water quality", () => {
+    const f = newFarm();
+    const fed = advance(act(f,{type:"feed"}),12);
+    const unfed = advance(f,12);
+    expect(fed.algae).toBeGreaterThan(unfed.algae);
+    expect(fed.silt).toBeGreaterThan(unfed.silt);
+    expect(advance({...f, fleas:60},1).algae).toBeLessThan(advance({...f,fleas:10},1).algae);
+  });
   it("pays a filled market order only once and keeps fractional crate progress", () => {
     const full = { ...newFarm(), harvest: 32.75 };
     const sold = act(full, { type: "ship" });

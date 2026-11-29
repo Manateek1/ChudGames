@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { act, advance, encode, newFarm, restore, saleRate } from "./farm";
+import {
+  act,
+  advance,
+  dawnForecast,
+  DAY,
+  encode,
+  freightBonus,
+  harvestValue,
+  orderSize,
+  newFarm,
+  restore,
+  saleRate,
+} from "./farm";
 import {
   BITE_AT,
   carp,
@@ -71,6 +83,41 @@ describe("the fishing jetty and village", () => {
     const next = act({ ...f, levels: { ...f.levels, dike: 1 }, silk: 40, coins: 3000 }, { type: "fair" });
     expect(next.village).toEqual(f.village);
     expect(next.seasons).toBe(1);
+  });
+  it("predicts the same dawn the simulation reaches and updates after a rescue", () => {
+    const farm = newFarm();
+    farm.time = 129;
+    expect(dawnForecast(farm)).toBeNull();
+    farm.village.stamps = 1;
+    expect(dawnForecast({ ...farm, time: 10 })).toBeNull();
+    expect(dawnForecast(farm)).toBeCloseTo(advance(farm, DAY - 129).oxygen);
+    expect(dawnForecast(act(farm, { type: "mix" }))!).toBeGreaterThan(dawnForecast(farm)!);
+  });
+  it("pays tea boat freight once at full load and prizes only for beating a measured record", () => {
+    const f = newFarm();
+    f.village.stamps = 3;
+    f.harvest = orderSize(f) - 0.1;
+    expect(freightBonus(f)).toBe(0);
+    f.harvest += 0.1;
+    expect(freightBonus(f)).toBe(8);
+    expect(harvestValue(f)).toBe(56);
+    const shipped = act(f, { type: "ship" });
+    expect(shipped.coins - f.coins).toBe(56);
+    expect(act(shipped, { type: "ship" })).toBe(shipped);
+    f.village.stamps = 6;
+    expect(catchDetails(f, true).recordPrize).toBe(0);
+    const first = catchDetails(f, true);
+    f.village.records.grass.longest = first.cm - 3;
+    const improved = catchDetails(f, true);
+    expect(improved.recordPrize).toBe(6);
+    const landed = act(f, { type: "catch", serial: 0, perfect: true });
+    expect(landed.coins - f.coins).toBe(first.reward + 6);
+    expect(act(landed, { type: "catch", serial: 0, perfect: true })).toBe(landed);
+    f.village.records.grass.longest = first.cm;
+    expect(catchDetails(f, true).recordPrize).toBe(0);
+    f.village.records.grass.longest = first.cm - 3;
+    f.village.stamps = 5;
+    expect(catchDetails(f, true).recordPrize).toBe(0);
   });
   it("adds the village to legacy saves and repairs a bad journal without resetting the pond", () => {
     const old = advance(act(newFarm(), { type: "buy", index: 1 }), 180);

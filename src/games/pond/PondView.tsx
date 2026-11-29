@@ -1,8 +1,8 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Sun, MoonStars, CloudSun, Drop, Waves } from "@phosphor-icons/react";
 import type { AppSettings } from "../../types/arcade";
-import { DAY, night, type Farm } from "./farm";
-import { fishYield, waterCondition } from "./oxygen";
+import { DAY, dawnForecast, night, type Farm } from "./farm";
+import { fishYield, HEALTHY_LOW, waterCondition } from "./oxygen";
 import type { createPond } from "./scene";
 
 export function PondView({
@@ -26,7 +26,11 @@ export function PondView({
   const world = useRef<ReturnType<typeof createPond> | null>(null);
   const [view, setView] = useState<"loading" | "ready" | "lost">("loading");
   const [attempt, setAttempt] = useState(0);
-  const sync = useEffectEvent(() => world.current?.sync(farm, paused, settings.reducedMotion, casting));
+  const dawn = useMemo(() => dawnForecast(farm), [farm]);
+  const lowDawn = dawn !== null && dawn < HEALTHY_LOW;
+  const sync = useEffectEvent(() =>
+    world.current?.sync(farm, paused, settings.reducedMotion, casting, lowDawn),
+  );
   const feed = useEffectEvent(onFeed),
     fps = useEffectEvent(onFps);
   useEffect(() => {
@@ -89,12 +93,23 @@ export function PondView({
         role="img"
         aria-label="Overhead 3D carp farm. Drag to rotate, scroll or pinch to zoom, and tap the water to feed."
       />
-      {output <= 0.5 && view !== "lost" && (
-        <button onClick={onCare} className="pond-distress">
+      {(output <= 0.5 || dawn !== null) && view !== "lost" && (
+        <button
+          onClick={onCare}
+          className={"pond-distress" + (output > 0.5 && !lowDawn ? " pond-watch" : "")}
+        >
           <Waves weight="duotone" />
           <span>
-            <strong>{output === 0 ? "Fish sales paused" : "Fish are struggling"}</strong>
-            {farm.oxygen < 72 ? "Low oxygen. Mix the water." : "Excess oxygen. Mix the water."}
+            {output <= 0.5 && (
+              <>
+                <strong>{output === 0 ? "Fish sales paused" : "Fish are struggling"}</strong>
+                {farm.oxygen < HEALTHY_LOW ? "Low oxygen. Mix the water." : "Excess oxygen. Mix the water."}
+              </>
+            )}
+            {dawn !== null && <strong>Night watch · {Math.round(dawn)}% O₂ at dawn</strong>}
+            {dawn !== null &&
+              output > 0.5 &&
+              (lowDawn ? "Low oxygen expected. Open pond care." : "Estimate at current settings.")}
           </span>
         </button>
       )}

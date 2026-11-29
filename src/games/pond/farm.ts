@@ -6,6 +6,7 @@ import {
   credit,
   currentRequest,
   newVillage,
+  landmarks,
   readVillage,
   villageBonus,
   type Village,
@@ -17,37 +18,43 @@ export const stations = [
     id: "grass",
     name: "Grass carp",
     cost: 35,
-    detail: "Grass carp eat grass from the bank. Scatter it for a short sales boost. Their waste helps algae grow.",
+    detail:
+      "Grass carp eat grass from the bank. Scatter it for a short sales boost. Feed scraps add bottom mud and help algae grow.",
   },
   {
     id: "silver",
     name: "Silver carp",
     cost: 65,
-    detail: "Silver carp strain tiny green algae out of the water. They earn more when there is plenty to eat.",
+    detail:
+      "Silver carp strain tiny green algae out of the water. They earn more when there is plenty to eat.",
   },
   {
     id: "bighead",
     name: "Bighead carp",
     cost: 150,
-    detail: "Water fleas are tiny animals that eat algae. Bighead carp eat those water fleas, giving your pond another source of income.",
+    detail:
+      "Water fleas are tiny animals that eat algae. Bighead carp eat those water fleas, giving your pond another source of income.",
   },
   {
     id: "common",
     name: "Common carp",
     cost: 320,
-    detail: "Common carp search the bottom mud for food. They slow the buildup of silt and release nutrients for algae.",
+    detail:
+      "Common carp search the bottom mud for food. They slow the buildup of silt and release nutrients for algae.",
   },
   {
     id: "ducks",
     name: "Duck house",
     cost: 650,
-    detail: "Ducks earn coins from eggs. Their manure fertilizes algae. Use Pond care to hold it back when the water gets too green.",
+    detail:
+      "Ducks earn coins from eggs. Their manure fertilizes algae. Use Pond care to hold it back when the water gets too green.",
   },
   {
     id: "nursery",
     name: "Four-inch nursery",
     cost: 900,
-    detail: "Ducks can swallow tiny fish. The nursery raises young carp to four inches before release, protecting fish income.",
+    detail:
+      "Ducks can swallow tiny fish. The nursery raises young carp to four inches before release, protecting fish income.",
   },
   {
     id: "wheel",
@@ -59,7 +66,8 @@ export const stations = [
     id: "dike",
     name: "Mulberry dike",
     cost: 2400,
-    detail: "A dike is the raised bank of the pond. Put dredged mud there to feed mulberry trees. Silkworms eat their leaves and produce silk for the fair.",
+    detail:
+      "A dike is the raised bank of the pond. Put dredged mud there to feed mulberry trees. Silkworms eat their leaves and produce silk for the fair.",
   },
 ] as const;
 export type Station = (typeof stations)[number]["id"];
@@ -110,6 +118,19 @@ export const newFarm = (): Farm => ({
 });
 export const night = (f: Farm) => f.time % DAY >= DAY * 0.58;
 export const clarity = (f: Farm) => Math.round(26 - f.algae * 0.24);
+export function clarityAdvice(f: Farm, inches: number) {
+  if (inches < 12) {
+    if (f.levels.ducks && f.manure > 0) return "Dense algae. Hold back duck manure and sample again later.";
+    if (f.levels.silver < MAX_LEVEL) return "Dense algae. Stock another silver carp to filter the water.";
+    return "Dense algae. Space out grass feedings and check oxygen before dawn.";
+  }
+  if (inches > 18) {
+    if (f.levels.ducks && f.manure < 2)
+      return "Little algae for the silver carp. Increase duck manure and sample again later.";
+    return "Little algae. Feed the grass carp to return nutrients to the water.";
+  }
+  return "Algae are in the 12–18 inch target. Keep the current feeding routine.";
+}
 export function price(f: Farm, index: number) {
   const s = stations[index];
   return Math.ceil(s.cost * 1.85 ** f.levels[s.id]);
@@ -133,9 +154,26 @@ export function saleRate(f: Farm) {
     (1 + villageBonus(f.village) / 100)
   );
 }
+export function upgradeEffect(f: Farm, id: Station) {
+  const level = f.levels[id];
+  if (level >= MAX_LEVEL) return "";
+  if (id === "wheel")
+    return level
+      ? "The larger wheel corrects oxygen faster as night demand rises."
+      : "Automatically mixes the water every night and during daytime oxygen spikes.";
+  if (id === "dike")
+    return `With compost, silk production rises to ${(0.45 * (level + 1)).toFixed(2)} per second.`;
+  const upgraded = { ...f, levels: { ...f.levels, [id]: level + 1 } };
+  const gain = saleRate(upgraded) - saleRate(f);
+  if (gain <= 0) return "Fish sales are paused. Restore oxygen to earn from this upgrade.";
+  return `+${gain.toFixed(1)} coins/s at current pond conditions.`;
+}
+
 export const orderSize = (f: Farm) => 24 + 8 * Object.values(f.levels).reduce((sum, level) => sum + level, 0);
+export const freightBonus = (f: Farm) =>
+  f.village.stamps >= landmarks[1].stamps && f.harvest >= orderSize(f) ? Math.floor(orderSize(f) / 4) : 0;
 export const harvestValue = (f: Farm) =>
-  Math.floor(f.harvest) + (f.harvest >= orderSize(f) ? Math.floor(orderSize(f) / 2) : 0);
+  Math.floor(f.harvest) + (f.harvest >= orderSize(f) ? Math.floor(orderSize(f) / 2) : 0) + freightBonus(f);
 export type Action =
   | { type: "guide"; open: boolean }
   | { type: "buy"; index: number }
@@ -239,10 +277,22 @@ export function advance(farm: Farm, seconds: number): Farm {
     const dark = night(f);
     const cloudy = Math.floor(f.time / DAY) % 3 === 2;
     const worms = l.dike > 0 && f.compost > 0;
-    const bloom = 44 + l.grass * 4 + l.ducks * f.manure * 9 - l.silver * 6 + l.common * 1.5 + (worms ? 6 : 0);
+    const bloom =
+      44 +
+      (f.fed > 0 ? 5 : 0) -
+      0.09 * f.fleas +
+      l.grass * 4 +
+      l.ducks * f.manure * 9 -
+      l.silver * 6 +
+      l.common * 1.5 +
+      (worms ? 6 : 0);
     f.algae = clamp(f.algae + (bloom - f.algae) * 0.024, 3, 98);
     f.fleas = clamp(f.fleas + (f.algae * 0.85 - l.bighead * 4 - f.fleas) * 0.035, 2, 98);
-    f.silt = clamp(f.silt + 0.11 * l.grass + 0.05 * l.ducks * f.manure - 0.07 * l.common, 0, 100);
+    f.silt = clamp(
+      f.silt + (f.fed > 0 ? 0.09 : 0) + 0.11 * l.grass + 0.05 * l.ducks * f.manure - 0.07 * l.common,
+      0,
+      100,
+    );
     f.oxygen = nextOxygen(f, dark, cloudy);
     f.mixCooldown = Math.max(0, f.mixCooldown - 1);
     if (worms) {
@@ -257,6 +307,11 @@ export function advance(farm: Farm, seconds: number): Farm {
     f.time++;
   }
   return f;
+}
+
+export function dawnForecast(f: Farm) {
+  if (f.village.stamps < landmarks[0].stamps || !night(f)) return null;
+  return advance(f, DAY - (f.time % DAY)).oxygen;
 }
 
 export function encode(farm: Farm, at: number) {

@@ -76,9 +76,17 @@ export const requests = [
   },
 ] as const;
 export const landmarks = [
-  { stamps: 1, name: "Lantern walk" },
-  { stamps: 3, name: "Tea boat" },
-  { stamps: 6, name: "Festival pavilion" },
+  {
+    stamps: 1,
+    name: "Lantern walk",
+    job: "Night watch estimates dawn oxygen. Red lanterns warn of a low reading.",
+  },
+  { stamps: 3, name: "Tea boat", job: "The boat pays an extra quarter of the order size for a full crate." },
+  {
+    stamps: 6,
+    name: "Festival pavilion",
+    job: "Beat an existing species record to earn 2 extra coins per centimetre gained.",
+  },
 ] as const;
 export const currentRequest = (v: Village) => requests[v.stamps % requests.length];
 export const villageBonus = (v: Village) => landmarks.filter((l) => v.stamps >= l.stamps).length * 5;
@@ -96,7 +104,10 @@ export function catchDetails(f: Farm, perfect: boolean, lure?: Carp) {
   const cm = Math.round(
     species.size * (0.65 + random() * 0.7) + (perfect ? 9 : 0) + f.levels[species.id] * 2,
   );
-  return { species, cm, reward: Math.round(cm * (perfect ? 0.85 : 0.5)) };
+  const previous = f.village.records[species.id].longest;
+  const recordPrize =
+    f.village.stamps >= landmarks[2].stamps && previous > 0 ? 2 * Math.max(0, cm - previous) : 0;
+  return { species, cm, recordPrize, reward: Math.round(cm * (perfect ? 0.85 : 0.5)) + recordPrize };
 }
 
 export const BITE_AT = 0.95;
