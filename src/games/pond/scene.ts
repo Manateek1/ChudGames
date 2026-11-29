@@ -1,4 +1,6 @@
 import * as T from "three";
+import type { FarmObject } from "./buildings";
+import { pickFarm, instancePosition, type MapSelection, type Pick } from "./picking";
 import { clamp } from "../../engine/math";
 import { RollingFps, shouldSkipFrame } from "../../engine/fps";
 import type { GraphicsQuality } from "../../types/arcade";
@@ -48,6 +50,7 @@ export function createPond(
   quality: GraphicsQuality,
   onFeed: () => void,
   onFps: (n: number) => void,
+  onSelect: (item: MapSelection | null) => void,
 ) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(devicePixelRatio, quality === "high" ? 2 : 1.35));
@@ -90,7 +93,19 @@ export function createPond(
   const scenery = sculpt(scene);
   addFootpath(scene);
   const lighting = eveningLights(scene);
-  landscape(scenery.put);
+  function structure(id: FarmObject) {
+    const group = new T.Group();
+    group.userData.farmObject = id;
+    scene.add(group);
+    return sculpt(group);
+  }
+  const farmhouse = structure("farmhouse"),
+    market = structure("market"),
+    jetty = structure("jetty");
+  landscape(scenery.put, farmhouse.put, market.put, jetty.put);
+  farmhouse.finish();
+  market.finish();
+  jetty.finish();
   scenery.finish();
   // Produce appears in the three market trays as the current order fills.
   const produce = new T.InstancedMesh(
@@ -111,11 +126,13 @@ export function createPond(
     produce.setColorAt(i, new T.Color(i % 2 ? "#e6bc57" : "#de8e48"));
   }
   produce.computeBoundingSphere();
+  produce.userData.farmObject = "market";
   scene.add(produce);
   const upgrades: Partial<Record<Station, T.Group>> = {};
   function model(id: Station, make: (part: ReturnType<typeof sculpt>["put"]) => void) {
     const g = new T.Group();
     scene.add(g);
+    g.userData.farmObject = id;
     upgrades[id] = g;
     const batch = sculpt(g);
     make(batch.put);
@@ -144,6 +161,7 @@ export function createPond(
   const festival = landmarks.map((_, i) => {
     const group = new T.Group();
     const batch = sculpt(group);
+    group.userData.farmObject = landmarks[i].id;
     festivalDecor(batch.put, i + 1);
     batch.finish();
     scene.add(group);
@@ -156,7 +174,7 @@ export function createPond(
   tackle.put("post", "#e44526", 0, 0.24, 0, 0.041, 0.2, 0.041);
   tackle.finish();
   scene.add(float);
-  const rod = sculpt(scene);
+  const rod = structure("jetty");
   for (let j = 0; j < 8; j++)
     rod.put(
       "post",
@@ -186,6 +204,7 @@ export function createPond(
   const wheel = new T.Group();
   scene.add(wheel);
   wheel.position.set(-5.83, 1.08, 0.6);
+  wheel.userData.farmObject = "wheel";
   const paddles = sculpt(wheel);
   for (let i = 0; i < 8; i++) {
     const a = (i * tau) / 8;
@@ -202,6 +221,7 @@ export function createPond(
   const ducks = Array.from({ length: 5 }, () => {
     const g = new T.Group(),
       b = sculpt(g);
+    g.userData.farmObject = "ducks";
     scene.add(g);
     b.put("ball", "#fff4d3", 0, 0.16, 0, 0.59, 0.35, 0.39);
     b.put("ball", "#fff5d7", 0.23, 0.36, 0, 0.3, 0.32, 0.3);
@@ -247,7 +267,24 @@ export function createPond(
     22,
   );
   clippings.frustumCulled = false;
+  clippings.userData.ignorePick = true;
   scene.add(clippings);
+  const marker = new T.Mesh(
+    new T.RingGeometry(0.54, 0.6, 40),
+    new T.MeshBasicMaterial({
+      color: 0xffdf64,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.95,
+    }),
+  );
+  marker.rotation.x = -Math.PI / 2;
+  marker.renderOrder = 3;
+  marker.visible = false;
+  scene.add(marker);
+  let selected: Pick | null = null;
+  const markerMatrix = new T.Matrix4();
   let gathering = 0;
   let swimTime = 0;
   let dirty = true;
@@ -402,14 +439,34 @@ export function createPond(
       porter.rotation.y = -Math.PI / 2;
       if (!pause && !reduced) deliveryTime += dt;
     }
+    marker.visible = selected !== null;
+    if (selected) {
+      if (selected.fish && selected.instance !== undefined)
+        instancePosition(selected.fish, selected.instance, marker.position, markerMatrix);
+      else marker.position.copy(selected.point);
+      marker.position.y += 0.07;
+    }
     renderer.render(scene, camera);
   }
   frame = requestAnimationFrame(draw);
   let drag: { id: number; x: number; y: number; start: number; moved: boolean } | null = null;
   const canvas = renderer.domElement;
+  let pressed: ReturnType<typeof pickFarm> = null;
   const down = (e: PointerEvent) => {
     if (pause || e.button !== 0 || drag) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: heading, moved: false };
+    const rect = canvas.getBoundingClientRect();
+    pressed = pickFarm(
+      scene,
+      camera,
+      schools,
+      shallows,
+      (e.clientX - rect.left) / rect.width,
+      (e.clientY - rect.top) / rect.height,
+      rect.width,
+      rect.height,
+      e.pointerType === "touch",
+    );
     canvas.setPointerCapture(e.pointerId);
   };
   const move = (e: PointerEvent) => {
@@ -423,18 +480,20 @@ export function createPond(
   };
   const up = (e: PointerEvent) => {
     if (drag?.id !== e.pointerId) return;
-    if (!drag.moved && !pause) {
-      const rect = canvas.getBoundingClientRect(),
-        ray = new T.Raycaster();
-      ray.setFromCamera(
-        new T.Vector2(
-          ((e.clientX - rect.left) / rect.width) * 2 - 1,
-          1 - ((e.clientY - rect.top) / rect.height) * 2,
-        ),
-        camera,
+    if (!drag.moved && !pause && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 6) {
+      const rect = canvas.getBoundingClientRect();
+      selected = pressed === "water" ? null : pressed;
+      dirty = true;
+      onSelect(
+        selected
+          ? {
+              id: selected.id,
+              x: (e.clientX - rect.left) / rect.width,
+              y: (e.clientY - rect.top) / rect.height,
+            }
+          : null,
       );
-      shallows.updateWorldMatrix(true, false);
-      if (ray.intersectObject(shallows).length) onFeed();
+      if (pressed === "water") onFeed();
     }
     drag = null;
   };
@@ -480,6 +539,10 @@ export function createPond(
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("lostpointercapture", cancel);
   return {
+    clearPick() {
+      selected = null;
+      dirty = true;
+    },
     sync(next: Farm, paused: boolean, motion: boolean, fishing: boolean, lowDawnExpected: boolean) {
       dirty = true;
       lowDawn = lowDawnExpected;

@@ -141,21 +141,21 @@ export function crate(p: Put, x: number, z: number, s = 1) {
   for (const dy of [0.12, 0.69]) p("box", wood, x, dy * s, z, 0.94 * s, 0.09 * s, 0.8 * s);
   p("box", "#edd39b", x, 0.42 * s, z + 0.39 * s, 0.1 * s, 0.92 * s, 0.06 * s, 0, 0, -0.86);
 }
-export function landscape(p: Put) {
-  house(p, -5.15, -4.88, 1.27, "#197b82");
-  gardenDetails(p);
-  dock(p, -4.95, -3.6, 9);
+export function landscape(p: Put, farmhouse: Put, market: Put, jetty: Put) {
+  house(farmhouse, -5.15, -4.88, 1.27, "#197b82");
+  gardenDetails(p, jetty);
+  dock(farmhouse, -4.95, -3.6, 9);
   crate(p, -2.6, -4.1);
   crate(p, -2, -4.8, 0.75);
   // A striped market awning and the harvest waiting at the roadside.
-  for (const x of [3.75, 6]) for (const z of [4.4, 5.65]) p("post", wood, x, 0.96, z, 0.14, 1.9, 0.14);
-  p("box", wood, 4.87, 0.58, 5.06, 2.48, 0.18, 1.4);
+  for (const x of [3.75, 6]) for (const z of [4.4, 5.65]) market("post", wood, x, 0.96, z, 0.14, 1.9, 0.14);
+  market("box", wood, 4.87, 0.58, 5.06, 2.48, 0.18, 1.4);
   for (let i = 0; i < 7; i++) {
     const c = i % 2 ? "#fff0cd" : "#d87045";
-    p("box", c, 3.7 + i * 0.39, 1.97, 5.03, 0.4, 0.15, 1.92, 0.12);
-    p("box", c, 3.7 + i * 0.39, 1.77, 5.96, 0.4, 0.24, 0.09);
+    market("box", c, 3.7 + i * 0.39, 1.97, 5.03, 0.4, 0.15, 1.92, 0.12);
+    market("box", c, 3.7 + i * 0.39, 1.77, 5.96, 0.4, 0.24, 0.09);
   }
-  for (const x of [4.1, 4.9, 5.7]) p("box", rail, x, 0.82, 5.1, 0.67, 0.32, 0.72);
+  for (const x of [4.1, 4.9, 5.7]) market("box", rail, x, 0.82, 5.1, 0.67, 0.32, 0.72);
   for (const [x, z, s] of [
     [-8, -4.7, 1.2],
     [-7, -6.35, 1.16],

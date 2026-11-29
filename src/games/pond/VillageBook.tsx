@@ -1,8 +1,11 @@
+import type { Farm } from "./farm";
+import { buildingLevel, freightPercent, recordRate } from "./buildings";
 import { useState } from "react";
 import { Coins, FishSimple, SealCheck } from "@phosphor-icons/react";
-import { carp, currentRequest, landmarks, villageBonus, type Village } from "./village";
+import { carp, currentRequest, landmarks, villageBonus } from "./village";
 
-export function VillageBook({ v, busy, claim }: { v: Village; busy: boolean; claim: () => void }) {
+export function VillageBook({ farm, busy, claim }: { farm: Farm; busy: boolean; claim: () => void }) {
+  const v = farm.village;
   const [page, setPage] = useState<"orders" | "book">("orders");
   const request = currentRequest(v),
     next = landmarks.find((l) => v.stamps < l.stamps);
@@ -77,7 +80,13 @@ export function VillageBook({ v, busy, claim }: { v: Village; busy: boolean; cla
               .map((l) => (
                 <div key={l.name}>
                   <dt>{l.name}</dt>
-                  <dd>{l.job}</dd>
+                  <dd>
+                    {l.id === "boat" && buildingLevel(farm, l.id) > 1
+                      ? `Full crates earn another ${freightPercent(farm)}% of the order size in freight.`
+                      : l.id === "pavilion" && buildingLevel(farm, l.id) > 1
+                        ? `A new record pays ${recordRate(farm)} extra coins per centimetre gained.`
+                        : l.job}
+                  </dd>
                 </div>
               ))}
           </dl>
