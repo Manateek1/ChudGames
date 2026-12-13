@@ -112,11 +112,12 @@ export class IslandTerrain {
     private mapRadius: number;
     private readonly groundTexture: THREE.DataTexture;
 
-    constructor(rng: SeededRandom, mapRadius: number, quality: GraphicsQuality) {
+    constructor(rng: SeededRandom, mapRadius: number, quality: GraphicsQuality, sharedTerrain = false) {
         this.mapRadius = mapRadius;
         this.size = mapRadius * 2.2;
         
-        switch (quality) {
+        // A shared mesh keeps roads, thresholds and builds at identical heights online.
+        switch (sharedTerrain ? 'low' : quality) {
             case 'low': this.widthSegments = 108; break;
             case 'medium': this.widthSegments = 192; break;
             case 'high': this.widthSegments = 256; break;
@@ -320,10 +321,10 @@ export class IslandTerrain {
         const h01 = this.heights[z1 * (this.widthSegments + 1) + x0];
         const h11 = this.heights[z1 * (this.widthSegments + 1) + x1];
 
-        const h0 = lerp(h00, h10, fx);
-        const h1 = lerp(h01, h11, fx);
-
-        return lerp(h0, h1, fz);
+        // PlaneGeometry splits each quad along the h10-h01 diagonal.
+        return fx + fz <= 1
+            ? h00 + fx * (h10 - h00) + fz * (h01 - h00)
+            : h11 + (1 - fx) * (h01 - h11) + (1 - fz) * (h10 - h11);
     }
 
     public getNormal(x: number, z: number): THREE.Vector3 {

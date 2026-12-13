@@ -33,6 +33,8 @@ export interface ServerInventory {
 }
 
 export interface ServerActor extends ToolPose {
+  renderY?: number;
+  lastInputSeq?: number;
   aiming?: boolean;
   jumpTime?: number;
   id: string;

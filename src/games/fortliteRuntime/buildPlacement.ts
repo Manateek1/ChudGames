@@ -82,3 +82,8 @@ export function buildBoundsOverlap(
     && a.minZ < b.maxZ - padding
     && a.maxZ > b.minZ + padding;
 }
+
+/** Adjacent edges and stacked faces can touch without intersecting. */
+export function intersectBuildVolumes(a: BuildBounds, b: BuildBounds): boolean {
+  return a.minY < b.maxY - 0.02 && a.maxY > b.minY + 0.02 && buildBoundsOverlap(a, b, 0.05);
+}

@@ -42,6 +42,7 @@ export interface InventoryState {
 }
 
 export interface ObstacleBox {
+  minY?: number;
   minX: number;
   maxX: number;
   minZ: number;

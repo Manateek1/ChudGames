@@ -1,3 +1,5 @@
+import { movementInput, travelPerInput } from './multiplayer/movement';
+import { blocksBody, BODY_HEIGHT, groundBelow, pieceHeight, STEP_UP } from './traversal';
 import { animateOperator, animateView, createMotion, kickShot } from './operatorAnimation';
 import { readProfileText, writeProfileText } from "../../engine/profileStorage";
 import * as THREE from 'three';
@@ -94,7 +96,6 @@ import {
   DESERT_BIOME_THETA_START,
   DUOS_TEAM_SIZE,
   FLOOR_MATERIAL_PICKUP_AMOUNT,
-  FLOOR_SIZE,
   FLOOR_THICKNESS,
   FOREST_BIOME_THETA_START,
   GRAVITY,
@@ -116,7 +117,6 @@ import {
   QUARTER_BIOME_THETA_LENGTH,
   RAMP_HEIGHT,
   RAMP_LENGTH,
-  RAMP_WIDTH,
   REGULAR_BIOME_THETA_LENGTH,
   REGULAR_BIOME_THETA_START,
   SKYDIVE_ALTITUDE,
@@ -124,7 +124,6 @@ import {
   THIRD_PERSON_CAMERA_DISTANCE,
   THIRD_PERSON_CAMERA_HEIGHT,
   THIRD_PERSON_CAMERA_SHOULDER,
-  WALL_HEIGHT,
   WATER_MOVE_MULTIPLIER,
   WORLD_CENTER,
   ZOOMED_CAMERA_FOV,
@@ -134,7 +133,7 @@ import {
   BOT_STARTER_STONE,
   BOT_STARTER_WOOD
 } from './constants';
-import { buildBoundsOverlap, getBuildBounds, getBuildFootprint, getBuildSupportHeight } from './buildPlacement';
+import { buildBoundsOverlap, getBuildBounds, getBuildFootprint, getBuildSupportHeight, intersectBuildVolumes } from './buildPlacement';
 import { createBuildGeometry, createBuildMaterial, getBuildMaterialColor } from './buildVisuals';
 import type {
   Actor,
@@ -169,7 +168,6 @@ export class FortLiteGame {
   private readonly interpolator = new SnapshotInterpolator(120);
   private readonly predictor = new LocalPlayerPredictor();
   private spectatingTargetId: string | null = null;
-  private inputSeq = 0;
   private readonly shell: HTMLDivElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
@@ -249,6 +247,7 @@ export class FortLiteGame {
 
   private previewMesh: THREE.Mesh | null = null;
   private selectedBuildPiece: BuildPieceType = 'wall';
+  private nextBuildId = 0;
   private buildRotation = 0;
   private buildMode = false;
   private buildPlacementValid = false;
@@ -670,7 +669,6 @@ export class FortLiteGame {
     this.rng = new SeededRandom(seed);
     this.matchTime = 0;
     this.spectatingTargetId = null;
-    this.inputSeq = 0;
     this.state = 'inProgress';
     this.accumulator = 0;
     this.timedMessage = null;
@@ -791,6 +789,7 @@ export class FortLiteGame {
       this.walkableSurfaces.push(surface);
     }
     for (const target of loc.raycastTargets) {
+      target.userData.kind = 'static';
       this.raycastTargets.push(target);
     }
     for (const cameraObs of loc.cameraObstacles) {
@@ -803,15 +802,16 @@ export class FortLiteGame {
       this.islandTerrain.dispose();
       this.islandTerrain = null;
     }
-    this.islandTerrain = new IslandTerrain(this.rng, MAP_RADIUS, this.graphicsQuality);
+    this.islandTerrain = new IslandTerrain(this.rng, MAP_RADIUS, this.graphicsQuality, !!this.networkClient);
     this.islandTerrain.terrainMesh.userData = { kind: 'static' };
     this.environmentGroup.add(this.islandTerrain.terrainMesh);
     this.environmentGroup.add(this.islandTerrain.waterMesh);
     this.environmentGroup.add(this.islandTerrain.treeTrunks);
     this.environmentGroup.add(this.islandTerrain.treeCanopies);
     this.raycastTargets.push(this.islandTerrain.terrainMesh);
-    this.cameraObstacles.push(this.islandTerrain.terrainMesh);
 
+    // Tree density must not change the layout of buildings for other clients.
+    if (this.networkClient) this.rng = new SeededRandom(this.options.matchSeed ?? 1337);
     const heightSampler = (x: number, z: number) => this.sampleBaseTerrainHeight(x, z);
 
     // Anchor Location 1: Hill Settlement (North)
@@ -869,7 +869,7 @@ export class FortLiteGame {
     this.createRockCluster(new THREE.Vector3(468, 0, 114), 5, 18);
 
     // Scattered cover obstacles
-    const randomObstacleCount = this.getAdjustedCoverCount(18 * MAP_SCALE, 18);
+    const randomObstacleCount = this.networkClient ? 18 : this.getAdjustedCoverCount(18 * MAP_SCALE, 18);
     for (let i = 0; i < randomObstacleCount; i += 1) {
       const point = this.findFreePoint(MAP_RADIUS - 28, 6);
       const size = new THREE.Vector2(this.rng.range(2.4, 5.8), this.rng.range(2.4, 5.8));
@@ -2953,31 +2953,12 @@ export class FortLiteGame {
       moveInput.normalize();
     }
 
-    if (this.networkClient) {
-      this.inputSeq += 1;
-      const seq = this.predictor.recordInput({
-        move: { x: moveInput.x, z: moveInput.y },
-        yaw: this.cameraYaw,
-        sprint: isSprinting,
-        dt
-      });
-      this.networkClient.send({
-        type: 'player_input',
-        seq,
-        move: { x: moveInput.x, z: moveInput.y },
-        yaw: this.cameraYaw,
-        pitch: this.cameraPitch,
-        sprint: isSprinting,
-        jump: this.justPressedKeys.has('Space'),
-        ads: this.isFirstPersonView(),
-        pose: this.isBuildMode() ? 'build' : actor.inventory.mode,
-        actionTime: this.isBuildMode() ? actor.motion.place : actor.harvestCooldown
-      });
-    }
-
+    const fromX = actor.dropTarget.x;
+    const fromZ = actor.dropTarget.z;
     this.handlePlayerLoadoutInput();
 
     if (this.updateActorSpawnState(actor, dt, moveInput)) {
+      this.sendMovement(actor.dropTarget.x - fromX, actor.dropTarget.z - fromZ, false, true);
       actor.yaw = angleLerp(actor.yaw, this.cameraYaw, 0.18);
       return;
     }
@@ -3002,6 +2983,7 @@ export class FortLiteGame {
     }
 
     this.applyVerticalMotion(actor, dt);
+    this.sendMovement(actor.position.x - actor.previousPosition.x, actor.position.z - actor.previousPosition.z, isSprinting, false);
     const needsAimCameraUpdate =
       (!this.isBuildMode() && this.mouseDown.has(0)) ||
       (this.isBuildMode() && this.justPressedMouseButtons.has(0));
@@ -3029,6 +3011,21 @@ export class FortLiteGame {
       this.tryPlaceBuild(actor);
     }
 
+  }
+
+  private sendMovement(dx: number, dz: number, sprint: boolean, steering: boolean): void {
+    if (!this.networkClient) return;
+    const move = movementInput(dx, dz, this.cameraYaw, travelPerInput(sprint, steering));
+    const seq = this.predictor.recordInput({ move, yaw: this.cameraYaw, sprint, steering });
+    this.networkClient.send({
+      type: 'player_input', seq, move, sprint, steering,
+      renderY: steering ? undefined : this.player.position.y,
+      yaw: this.cameraYaw, pitch: this.cameraPitch,
+      jump: this.justPressedKeys.has('Space'),
+      ads: this.isFirstPersonView(),
+      pose: this.isBuildMode() ? 'build' : this.player.inventory.mode,
+      actionTime: this.isBuildMode() ? this.player.motion.place : this.player.harvestCooldown
+    });
   }
 
   private handlePlayerLoadoutInput(): void {
@@ -3067,7 +3064,9 @@ export class FortLiteGame {
       }
     }
 
-    if (requestedBuildPiece && this.isBuildMode()) {
+    if (requestedBuildPiece && actor.spawnState === 'grounded') {
+      this.buildMode = true;
+      this.cancelReload(actor);
       this.setBuildPieceType(requestedBuildPiece);
       this.showMessage(`${requestedBuildPiece[0].toUpperCase()}${requestedBuildPiece.slice(1)} selected.`, 0.9);
     }
@@ -4000,23 +3999,20 @@ export class FortLiteGame {
 
     actor.motion.place = 1;
     actor.inventory.materials[materialType] -= BUILD_COST;
-    const piece = this.addBuildPiece(pieceType, materialType, placement.position, placement.yaw);
+    if (this.networkClient && actor === this.player) {
+      // The server event creates the mesh and collider exactly once on both
+      // clients. A temporary local ID was deleted by the next snapshot.
+      this.networkClient.send({
+        type: 'place_build', pieceType,
+        position: [placement.position.x, placement.position.y, placement.position.z],
+        yaw: placement.yaw
+      });
+      return;
+    }
+    this.addBuildPiece(pieceType, materialType, placement.position, placement.yaw);
     if (actor.kind === 'player') {
       this.options.audio?.fortliteBuild();
       this.showMessage(`${pieceType[0].toUpperCase()}${pieceType.slice(1)} placed.`, 1);
-
-      if (this.networkClient) {
-        this.networkClient.send({
-          type: 'place_build',
-          pieceType,
-          position: [placement.position.x, placement.position.y, placement.position.z],
-          yaw: placement.yaw
-        });
-      }
-    }
-
-    if (piece.obstacle) {
-      this.refreshNavigation();
     }
   }
 
@@ -4027,7 +4023,7 @@ export class FortLiteGame {
     this.buildGroup.add(mesh);
 
     const piece: BuildPiece = {
-      id: customId ?? `build-${this.buildPieces.length}`,
+      id: customId ?? `build-${this.nextBuildId++}`,
       pieceType,
       materialType,
       mesh,
@@ -4043,13 +4039,12 @@ export class FortLiteGame {
     this.buildAnimations.push(createBuildPlaceAnimation(mesh));
     this.raycastTargets.push(mesh);
     this.cameraObstacles.push(mesh);
+    if (piece.obstacle) this.refreshNavigation();
     return piece;
   }
 
   private damageBuildPiece(piece: BuildPiece, amount: number): void {
     piece.health -= amount;
-    piece.mesh.scale.setScalar(clamp(piece.health / 220, 0.65, 1));
-
     if (piece.health > 0) {
       return;
     }
@@ -4079,6 +4074,7 @@ export class FortLiteGame {
     }
 
     const placement = this.computeBuildPlacement(this.player, this.selectedBuildPiece);
+    placement.valid &&= Boolean(this.getAvailableBuildMaterial(this.player));
 
     if (this.previewMesh.userData.pieceType !== this.selectedBuildPiece) {
       this.ensurePreviewMesh();
@@ -4100,85 +4096,78 @@ export class FortLiteGame {
 
   private computeBuildPlacement(actor: Actor, pieceType: BuildPieceType, forcedWorldPosition?: THREE.Vector3, forcedYaw?: number): { position: THREE.Vector3; yaw: number; valid: boolean } {
     const forward = yawToDirection(this.cameraYaw);
-    const aimTarget = forcedWorldPosition
-      ? { position: forcedWorldPosition.clone(), piece: null }
-      : this.getBuildAimTarget(actor, forward);
-    const placeTarget = aimTarget.position;
-
-    let snappedX = snap(placeTarget.x, BUILD_GRID_SIZE);
-    let snappedZ = snap(placeTarget.z, BUILD_GRID_SIZE);
-    let supportY = this.sampleGroundHeight(snappedX, snappedZ, actor.position.y + 6);
-    const baseYaw = forcedYaw ?? Math.round((this.cameraYaw + this.buildRotation) / (Math.PI * 0.5)) * (Math.PI * 0.5);
+    const aim = forcedWorldPosition ? null : this.getBuildAimTarget(actor, forward);
+    const target = forcedWorldPosition ?? aim?.position ?? actor.position;
+    const baseYaw = forcedYaw ?? Math.round((this.cameraYaw + this.buildRotation) / (Math.PI / 2)) * (Math.PI / 2);
     const yaw = pieceType === 'ramp' ? baseYaw + Math.PI : baseYaw;
-    let supportPiece: BuildPiece | null = null;
-
-    // Aim at the upper half of a build piece to get a deterministic vertical stack socket.
-    if (!forcedWorldPosition) {
-      if (aimTarget.piece && placeTarget.y >= aimTarget.piece.position.y) {
-        supportPiece = aimTarget.piece;
-        supportY = getBuildSupportHeight(supportPiece.pieceType, supportPiece.position.y);
-        snappedX = snap(supportPiece.position.x, BUILD_GRID_SIZE);
-        snappedZ = snap(supportPiece.position.z, BUILD_GRID_SIZE);
-      } else {
-        let closestPiece: BuildPiece | null = null;
-        let closestDistSq = 4.2 * 4.2;
-        for (const piece of this.buildPieces) {
-          const distSq = piece.position.distanceToSquared(placeTarget);
-          if (distSq < closestDistSq) {
-            closestDistSq = distSq;
-            closestPiece = piece;
-          }
-        }
-        if (closestPiece && placeTarget.y >= getBuildSupportHeight(closestPiece.pieceType, closestPiece.position.y) - 0.45) {
-          supportPiece = closestPiece;
-          supportY = getBuildSupportHeight(supportPiece.pieceType, supportPiece.position.y);
-          snappedX = snap(supportPiece.position.x, BUILD_GRID_SIZE);
-          snappedZ = snap(supportPiece.position.z, BUILD_GRID_SIZE);
+    const footprint = getBuildFootprint(pieceType, yaw);
+    let x = snap(target.x, BUILD_GRID_SIZE);
+    let z = snap(target.z, BUILD_GRID_SIZE);
+    // Anchor ramps at the low edge, not halfway up the slope.
+    const run = pieceType === 'ramp' ? RAMP_LENGTH / 2 : 0;
+    const nearX = x + Math.sin(yaw) * run;
+    const nearZ = z + Math.cos(yaw) * run;
+    let base = this.sampleGroundHeight(nearX, nearZ, actor.position.y + STEP_UP);
+    let support = aim?.piece ?? null;
+    if (aim && !support) {
+      // While standing on a build, extend from the tile underfoot even
+      // when the crosshair is pointing into open sky.
+      for (const piece of this.buildPieces) {
+        const top = pieceHeight(piece, actor.position.x, actor.position.z);
+        if (Math.abs(top - actor.position.y) < 0.15) {
+          support = piece;
+          break;
         }
       }
     }
-
-    const position = new THREE.Vector3(
-      snappedX,
-      pieceType === 'wall'
-        ? supportY + WALL_HEIGHT * 0.5
-        : pieceType === 'floor'
-          ? supportY + FLOOR_THICKNESS * 0.5
-          : supportY + RAMP_HEIGHT * 0.5,
-      snappedZ
-    );
-
-    const valid = this.isBuildPlacementValid(actor, pieceType, position, yaw, supportPiece);
+    if (support) {
+      const top = getBuildSupportHeight(support.pieceType, support.position.y);
+      const start = support.position;
+      if (support.pieceType === 'wall') {
+        if (target.y >= start.y) {
+          x = start.x;
+          z = start.z;
+          base = top;
+        }
+      } else {
+        // Connect the actual edges, including the 5.2-unit ramp on a 4-unit grid.
+        const exitYaw = support.pieceType === 'ramp' ? support.yaw + Math.PI
+          : Math.round(this.cameraYaw / (Math.PI / 2)) * (Math.PI / 2);
+        const prior = getBuildFootprint(support.pieceType, support.yaw);
+        x = start.x + Math.round(Math.sin(exitYaw)) * (prior.width + footprint.width) / 2;
+        z = start.z + Math.round(Math.cos(exitYaw)) * (prior.depth + footprint.depth) / 2;
+        base = top - (pieceType === 'floor' ? FLOOR_THICKNESS : 0);
+      }
+    }
+    const position = new THREE.Vector3(x, base + footprint.height / 2, z);
+    const valid = this.isBuildPlacementValid(actor, pieceType, position, yaw);
     return { position, yaw, valid };
   }
 
   private getBuildAimTarget(actor: Actor, forward: THREE.Vector3): { position: THREE.Vector3; piece: BuildPiece | null } {
-    const direction = this.getAimDirection();
-    this.raycaster.set(this.camera.position, direction);
-    this.raycaster.far = 24;
-    const hits = this.raycaster.intersectObjects(this.raycastTargets, true);
+    this.raycaster.set(this.camera.position, this.camera.getWorldDirection(this.tempVectorH));
+    this.raycaster.far = 22;
+    const hits = this.raycaster.intersectObjects(this.raycastTargets, false);
     for (const hit of hits) {
-      const kind = hit.object.userData.kind as string | undefined;
-      if (kind === 'static' || kind === 'build') {
-        return {
-          position: hit.point.clone(),
-          piece: kind === 'build' ? (hit.object.userData.ref as BuildPiece | null) : null
-        };
-      }
+      const kind = hit.object.userData.kind;
+      if (kind !== 'static' && kind !== 'build') continue;
+      const dx = hit.point.x - actor.position.x;
+      const dz = hit.point.z - actor.position.z;
+      if (dx * forward.x + dz * forward.z < 0) continue;
+      const distance = Math.hypot(dx, dz);
+      if (distance > 9) break;
+      if (kind === 'build') return { position: hit.point, piece: hit.object.userData.ref };
+      if (distance >= 3) return { position: hit.point, piece: null };
+      break;
     }
-
-    const forwardX = actor.position.x + forward.x * 6.5;
-    const forwardZ = actor.position.z + forward.z * 6.5;
-    const forwardY = this.sampleGroundHeight(forwardX, forwardZ, actor.position.y + 2);
-    return { position: new THREE.Vector3(forwardX, forwardY, forwardZ), piece: null };
+    return { position: actor.position.clone().addScaledVector(forward, 5), piece: null };
   }
 
   private isBuildPlacementValid(
     actor: Actor,
     pieceType: BuildPieceType,
     position: THREE.Vector3,
-    yaw: number,
-    supportPiece: BuildPiece | null
+    yaw: number
   ): boolean {
     if (horizontalDistance(actor.position, position) > 12.5) {
       return false;
@@ -4188,33 +4177,31 @@ export class FortLiteGame {
       return false;
     }
 
-    const bounds = this.getBuildBounds(pieceType, position, yaw);
+    const bounds = getBuildBounds(pieceType, position, yaw);
 
-    for (const obstacle of this.staticObstacles) {
-      if (buildBoundsOverlap(bounds, obstacle, 0.05) && bounds.minY < obstacle.height + 0.2) {
-        return false;
-      }
-    }
-
-    for (const node of this.resourceNodes) {
-      if (buildBoundsOverlap(bounds, node.obstacle, 0.05)) {
+    for (const obstacle of this.collisionIndex.queryBounds(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ)) {
+      if (obstacle.mesh.userData.kind === 'build') continue;
+      if (buildBoundsOverlap(bounds, obstacle, 0.05) && bounds.minY < obstacle.height - 0.02) {
         return false;
       }
     }
 
     for (const piece of this.buildPieces) {
-      const pieceBounds = this.getBuildBounds(piece.pieceType, piece.position, piece.yaw);
-      const verticalGap = Math.abs(bounds.minY - pieceBounds.minY);
-      if (verticalGap < 0.45 && buildBoundsOverlap(bounds, pieceBounds, 0.12)) {
+      const pieceBounds = getBuildBounds(piece.pieceType, piece.position, piece.yaw);
+      if (intersectBuildVolumes(bounds, pieceBounds)) {
         return false;
       }
     }
 
+    const volume = { ...bounds, height: bounds.maxY };
+    const candidate = { pieceType, position, yaw };
     for (const other of this.actors) {
-      if (!other.alive) {
-        continue;
-      }
-      if (supportPiece === null && horizontalDistance(other.position, position) < other.radius + 1.4) {
+      if (!other.alive) continue;
+      const { x, y, z } = other.position;
+      if (bounds.maxY <= y + STEP_UP || bounds.minY >= y + BODY_HEIGHT) continue;
+      if (pieceType === 'wall') {
+        if (blocksBody(volume, x, z, y, other.radius)) return false;
+      } else if (pieceHeight(candidate, x, z) > y + STEP_UP) {
         return false;
       }
     }
@@ -4222,29 +4209,20 @@ export class FortLiteGame {
     return true;
   }
 
-  private getBuildBounds(pieceType: BuildPieceType, position: THREE.Vector3, yaw: number): ObstacleBox & { minY: number; maxY: number } {
-    const bounds = getBuildBounds(pieceType, position, yaw);
-    return {
-      ...bounds,
-      height: bounds.maxY,
-      mesh: this.previewMesh ?? this.buildGroup
-    };
-  }
-
   private moveActor(actor: Actor, velocity: THREE.Vector3, dt: number): void {
-    const speedMultiplier = this.getMovementMultiplier(actor.position);
+    const speedMultiplier = actor.position.y > 0.18 ? 1 : this.getMovementMultiplier(actor.position);
     const moveX = velocity.x * speedMultiplier * dt;
     const moveZ = velocity.z * speedMultiplier * dt;
 
     const tryPosition = this.tempVectorI.copy(actor.position);
     tryPosition.x += moveX;
-    if (!this.isBlockedAt(tryPosition, actor.radius, actor.position.y + 1.4)) {
+    if (!this.isBlockedAt(tryPosition, actor.radius, actor.position.y, actor.position)) {
       actor.position.x = tryPosition.x;
     }
 
     tryPosition.copy(actor.position);
     tryPosition.z += moveZ;
-    if (!this.isBlockedAt(tryPosition, actor.radius, actor.position.y + 1.4)) {
+    if (!this.isBlockedAt(tryPosition, actor.radius, actor.position.y, actor.position)) {
       actor.position.z = tryPosition.z;
     }
 
@@ -4260,11 +4238,27 @@ export class FortLiteGame {
   }
 
   private applyVerticalMotion(actor: Actor, dt: number): void {
+    const feet = actor.position.y;
+    const walking = actor.grounded && actor.verticalVelocity <= 0;
     actor.verticalVelocity -= GRAVITY * dt;
     actor.position.y += actor.verticalVelocity * dt;
-
-    const groundHeight = this.sampleGroundHeight(actor.position.x, actor.position.z, actor.position.y + 1.4);
-    if (actor.position.y <= groundHeight) {
+    const x = actor.position.x;
+    const z = actor.position.z;
+    if (actor.verticalVelocity > 0) {
+      for (const piece of this.buildPieces) {
+        if (piece.pieceType !== 'floor' || pieceHeight(piece, x, z) === -Infinity) continue;
+        const limit = piece.position.y - FLOOR_THICKNESS / 2 - BODY_HEIGHT;
+        if (feet <= limit && actor.position.y > limit) {
+          actor.position.y = limit;
+          actor.verticalVelocity = 0;
+        }
+      }
+    }
+    // Sample from the previous feet, never the head. A small downward
+    // allowance keeps descending steps and ramp seams in ground contact.
+    const groundHeight = this.sampleGroundHeight(x, z, feet + (walking ? STEP_UP : 0.04));
+    const contact = walking ? feet - STEP_UP : actor.position.y;
+    if (actor.verticalVelocity <= 0 && groundHeight >= contact) {
       actor.position.y = groundHeight;
       actor.verticalVelocity = 0;
       actor.grounded = true;
@@ -4273,48 +4267,8 @@ export class FortLiteGame {
     }
   }
 
-  private sampleGroundHeight(x: number, z: number, currentY: number): number {
-    let height = this.sampleBaseTerrainHeight(x, z);
-
-    for (const surface of this.walkableSurfaces) {
-      if (x >= surface.minX && x <= surface.maxX && z >= surface.minZ && z <= surface.maxZ) {
-        if (currentY >= surface.minApproachY && surface.height <= currentY + 2.5) {
-          height = Math.max(height, surface.height);
-        }
-      }
-    }
-
-    for (const piece of this.buildPieces) {
-      if (piece.pieceType === 'floor') {
-        if (Math.abs(x - piece.position.x) <= FLOOR_SIZE * 0.5 && Math.abs(z - piece.position.z) <= FLOOR_SIZE * 0.5) {
-          const top = piece.position.y + FLOOR_THICKNESS * 0.5;
-          if (top <= currentY + 2.5) {
-            height = Math.max(height, top);
-          }
-        }
-        continue;
-      }
-
-      if (piece.pieceType === 'ramp') {
-        const dx = x - piece.position.x;
-        const dz = z - piece.position.z;
-        const cos = Math.cos(-piece.yaw);
-        const sin = Math.sin(-piece.yaw);
-        const localX = dx * cos - dz * sin;
-        const localZ = dx * sin + dz * cos;
-
-        if (Math.abs(localX) <= RAMP_WIDTH * 0.5 && localZ >= -RAMP_LENGTH * 0.5 && localZ <= RAMP_LENGTH * 0.5) {
-          const t = clamp((RAMP_LENGTH * 0.5 - localZ) / RAMP_LENGTH, 0, 1);
-          const baseY = piece.position.y - RAMP_HEIGHT * 0.5;
-          const surface = baseY + t * RAMP_HEIGHT + 0.15;
-          if (surface <= currentY + 2.5) {
-            height = Math.max(height, surface);
-          }
-        }
-      }
-    }
-
-    return height;
+  private sampleGroundHeight(x: number, z: number, ceiling: number): number {
+    return groundBelow(x, z, ceiling, this.sampleBaseTerrainHeight(x, z), this.walkableSurfaces, this.buildPieces);
   }
 
   private sampleBaseTerrainHeight(x: number, z: number): number {
@@ -4339,25 +4293,26 @@ export class FortLiteGame {
     return height;
   }
 
-  private isBlockedAt(position: THREE.Vector3, radius: number, height: number): boolean {
-    if (horizontalDistance(WORLD_CENTER, position) > MAP_RADIUS - radius - 1) {
+  private isBlockedAt(position: THREE.Vector3, radius: number, feet: number, from?: THREE.Vector3): boolean {
+    if (horizontalDistance(WORLD_CENTER, position) > MAP_RADIUS - radius - 1) return true;
+    const { x, z } = position;
+    for (const obstacle of this.collisionIndex.queryCircle(x, z, radius)) {
+      if (!blocksBody(obstacle, x, z, feet, radius)) continue;
+      // A landing or a late wall event can leave a player overlapping a
+      // collider. Permit movement back out, never further into that side.
+      if (from && blocksBody(obstacle, from.x, from.z, feet, radius)) {
+        const cx = (obstacle.minX + obstacle.maxX) / 2;
+        const cz = (obstacle.minZ + obstacle.maxZ) / 2;
+        if ((x - from.x) * (from.x - cx) + (z - from.z) * (from.z - cz) >= 0) continue;
+      }
       return true;
     }
-
-    for (const obstacle of this.collisionIndex.queryCircle(position.x, position.z, radius)) {
-      if (height > obstacle.height + 0.2) {
-        continue;
-      }
-
-      const closestX = clamp(position.x, obstacle.minX, obstacle.maxX);
-      const closestZ = clamp(position.z, obstacle.minZ, obstacle.maxZ);
-      const dx = position.x - closestX;
-      const dz = position.z - closestZ;
-      if ((dx * dx) + (dz * dz) < radius * radius) {
-        return true;
-      }
+    for (const piece of this.buildPieces) {
+      const top = pieceHeight(piece, x, z);
+      if (top <= feet + STEP_UP) continue;
+      const bottom = piece.position.y - (piece.pieceType === 'floor' ? FLOOR_THICKNESS : RAMP_HEIGHT) / 2;
+      if (bottom < feet + BODY_HEIGHT) return true;
     }
-
     return false;
   }
 
@@ -4375,7 +4330,7 @@ export class FortLiteGame {
 
       for (let j = i + 1; j < this.actors.length; j += 1) {
         const b = this.actors[j];
-        if (!b.alive) {
+        if (!b.alive || Math.abs(a.position.y - b.position.y) >= BODY_HEIGHT) {
           continue;
         }
 
@@ -4398,8 +4353,10 @@ export class FortLiteGame {
         const distance = Math.sqrt(distanceSquared);
         const pushScale = ((minDistance - distance) * 0.5) / Math.max(distance, 0.0001);
         this.tempVectorA.set(dx * pushScale, 0, dz * pushScale);
-        a.position.add(this.tempVectorA);
-        b.position.sub(this.tempVectorA);
+        const next = this.tempVectorB.copy(a.position).add(this.tempVectorA);
+        if (!this.isBlockedAt(next, a.radius, a.position.y)) a.position.copy(next);
+        next.copy(b.position).sub(this.tempVectorA);
+        if (!this.isBlockedAt(next, b.radius, b.position.y)) b.position.copy(next);
       }
     }
   }
@@ -4960,7 +4917,7 @@ export class FortLiteGame {
   }
 
   private resolveCameraCollision(origin: THREE.Vector3, desiredPosition: THREE.Vector3): THREE.Vector3 {
-    const direction = desiredPosition.clone().sub(origin);
+    const direction = this.tempVectorB.copy(desiredPosition).sub(origin);
     const distance = direction.length();
     if (distance <= 0.001) {
       return desiredPosition;
@@ -4969,6 +4926,14 @@ export class FortLiteGame {
     direction.normalize();
     this.raycaster.set(origin, direction);
     this.raycaster.far = distance;
+    // Sample the heightfield directly instead of raycasting the entire island.
+    for (let d = 0.5; d <= distance; d += 0.5) {
+      const terrain = this.sampleBaseTerrainHeight(origin.x + d * direction.x, origin.z + d * direction.z);
+      if (origin.y + d * direction.y < terrain + 0.25) {
+        this.raycaster.far = d;
+        break;
+      }
+    }
     const hits = this.raycaster.intersectObjects(this.cameraObstacles, true);
     for (const hit of hits) {
       const kind = hit.object.userData.kind as string | undefined;
@@ -4976,10 +4941,13 @@ export class FortLiteGame {
         continue;
       }
 
-      return origin.clone().addScaledVector(direction, Math.max(0.2, hit.distance - CAMERA_COLLISION_PADDING));
+      this.raycaster.far = hit.distance;
+      break;
     }
 
-    return desiredPosition;
+    return this.raycaster.far < distance
+      ? desiredPosition.copy(origin).addScaledVector(direction, Math.max(0, this.raycaster.far - CAMERA_COLLISION_PADDING))
+      : desiredPosition;
   }
 
   private updateCamera(renderAlpha = 1): void {
@@ -5044,9 +5012,6 @@ export class FortLiteGame {
         .add(this.tempVectorB.set(0, cameraHeight, 0))
         .addScaledVector(horizontalForward, -cameraDistance)
         .addScaledVector(right, shoulderOffset);
-      if (this.shouldUseCameraCollision()) {
-        desiredPosition = this.resolveCameraCollision(this.tempVectorC.copy(pivot).add(this.tempVectorB.set(0, 0.55, 0)), desiredPosition);
-      }
       lookTarget = this.tempVectorA.copy(pivot).addScaledVector(aimDirection, this.player.spawnState === 'parachuting' ? 20 : 22);
     }
 
@@ -5059,6 +5024,12 @@ export class FortLiteGame {
       this.cameraLookPosition.lerp(lookTarget, firstPerson ? 0.42 : CAMERA_LOOK_LERP);
     }
 
+    // Clamp the smoothed camera itself so it cannot lag behind a doorway.
+    if (!firstPerson) {
+      const origin = this.tempVectorC.copy(pivot);
+      origin.y += 0.35;
+      this.cameraRigPosition.copy(this.resolveCameraCollision(origin, this.cameraRigPosition));
+    }
     this.camera.position.copy(this.cameraRigPosition);
     this.camera.lookAt(this.cameraLookPosition);
     if (this.skyDome) {
@@ -6055,8 +6026,9 @@ export class FortLiteGame {
       audio: this.options.audio,
       hud: this.hud,
       getPlayer: () => this.player,
-      syncDrop: (height) => {
+      syncDrop: (height, x, z) => {
         if (this.player.spawnState !== 'parachuting') return;
+        if (height === 0) this.player.dropTarget.set(x, 0, z);
         const progress = clamp(1 - height / SKYDIVE_ALTITUDE, 0, 1);
         this.player.spawnTimer = Math.max(this.player.spawnTimer, progress * PARACHUTE_DURATION);
       },
@@ -6149,8 +6121,8 @@ export class FortLiteGame {
     actor.grounded = actor.spawnState === 'grounded' && !data.jumpTime;
     if (actor.spawnState === 'grounded') {
       // Server heights are relative to the ground. Render on the island surface.
-      actor.position.y += this.sampleBaseTerrainHeight(actor.position.x, actor.position.z);
-      if (data.jumpTime) actor.position.y += 1.4 * Math.sin(Math.PI * data.jumpTime);
+      actor.position.y = data.renderY ?? (this.sampleBaseTerrainHeight(actor.position.x, actor.position.z)
+        + (data.jumpTime ? 1.4 * Math.sin(Math.PI * data.jumpTime) : 0));
     }
     const m = actor.motion;
     m.pitch = clamp(data.pitch, -0.65, 0.88);
@@ -6259,6 +6231,7 @@ export class FortLiteGame {
       maxX: position.x + footprint.width * 0.5,
       minZ: position.z - footprint.depth * 0.5,
       maxZ: position.z + footprint.depth * 0.5,
+      minY: position.y - footprint.height * 0.5,
       height: position.y + footprint.height * 0.5,
       mesh
     };
@@ -6405,7 +6378,7 @@ export class FortLiteGame {
       return false;
     }
 
-    if (this.isBlockedAt(point, ACTOR_RADIUS + 1.2, PLAYER_EYE_HEIGHT + 0.5)) {
+    if (this.isBlockedAt(point, ACTOR_RADIUS + 1.2, this.sampleBaseTerrainHeight(point.x, point.z))) {
       return false;
     }
 
@@ -6561,10 +6534,6 @@ export class FortLiteGame {
   private applyRendererResolution(): void {
     this.renderer.setPixelRatio(this.resolutionController.ratio);
     this.renderer.setSize(this.root.clientWidth, this.root.clientHeight, false);
-  }
-
-  private shouldUseCameraCollision(): boolean {
-    return this.graphicsQuality === 'high';
   }
 
   private shouldRenderShotEffects(actor: Actor): boolean {

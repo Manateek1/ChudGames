@@ -42,6 +42,8 @@ export interface ToolPose {
 
 export interface PlayerInputMessage extends ToolPose {
   type: 'player_input';
+  steering?: boolean;
+  renderY?: number;
   seq: number;
   move: { x: number; z: number };
   yaw: number;
@@ -115,6 +117,8 @@ export type ClientMessage =
   | PingMessage;
 
 export interface PlayerSnapshot extends ToolPose {
+  renderY?: number;
+  lastInputSeq?: number;
   jumpTime?: number;
   reloadTime?: number;
   id: string;
