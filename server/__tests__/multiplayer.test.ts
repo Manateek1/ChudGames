@@ -409,6 +409,19 @@ describe('FortLite Multiplayer Server Suite', () => {
       room.dispose();
     });
 
+    it('moves right with the client camera and keeps visual height separate', () => {
+      const actor = room.getActor(clientId)!;
+      const input = { type: 'player_input', move: { x: 1, z: 0 }, yaw: 0, pitch: 0, sprint: true, renderY: 9 };
+      for (let seq = 1; seq <= 30; seq++) {
+        room.handleMessage(ws as unknown as WebSocket, JSON.stringify({ ...input, seq }));
+      }
+      expect(actor.position[0]).toBeCloseTo(-12);
+      expect(actor.position[1]).toBe(0);
+      expect(actor.position[2]).toBe(0);
+      expect(actor.renderY).toBe(9);
+      expect(actor.lastInputSeq).toBe(30);
+    });
+
     it('deducts material cost and creates server build piece on valid placement', () => {
       const actor = room.getActor(clientId)!;
       expect(actor.inventory.materials.wood).toBe(60);
@@ -482,6 +495,11 @@ describe('FortLite Multiplayer Server Suite', () => {
         pieceType: 'wall',
         position: [0, 2, 4],
         yaw: 0
+      }));
+
+      // A different base height still intersects both walls.
+      room.handleMessage(ws as unknown as WebSocket, JSON.stringify({
+        type: 'place_build', pieceType: 'wall', position: [0, 3, 4], yaw: 0
       }));
 
       expect(room.getBuildCount()).toBe(2);

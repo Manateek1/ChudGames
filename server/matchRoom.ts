@@ -1,3 +1,4 @@
+import { advancePosition, travelPerInput } from '../src/games/fortliteRuntime/multiplayer/movement.ts';
 import { PLAYER_SPAWN_PROTECTION_SECONDS } from '../src/games/fortliteRuntime/constants.ts';
 import type {
   ClientMessage,
@@ -30,7 +31,7 @@ import {
   SKYDIVE_FALL_SPEED,
   GLIDER_FALL_SPEED
 } from '../src/games/fortliteRuntime/content.ts';
-import { buildBoundsOverlap, getBuildBounds } from '../src/games/fortliteRuntime/buildPlacement.ts';
+import { getBuildBounds, intersectBuildVolumes } from '../src/games/fortliteRuntime/buildPlacement.ts';
 import { calculateDamageWithFalloff } from '../src/games/fortliteRuntime/combat.ts';
 import { generateBotSkillProfile } from '../src/games/fortliteRuntime/bots.ts';
 import { SeededRandom } from '../src/games/fortliteRuntime/math.ts';
@@ -584,10 +585,19 @@ export class MatchRoom {
 
   private handlePlayerInput(client: ServerClient, msg: PlayerInputMessage): void {
     const actor = this.actors.get(client.id);
-    if (!actor || !actor.alive || actor.spawnState !== 'grounded') {
+    if (!actor || !actor.alive || !Number.isFinite(msg.yaw) || !Number.isFinite(msg.pitch) ||
+        !Number.isFinite(msg.move?.x) || !Number.isFinite(msg.move?.z)) {
       return;
     }
 
+    const steering = actor.spawnState !== 'grounded';
+    if (steering !== (msg.steering === true)) return;
+    actor.lastInputSeq = msg.seq;
+    // Visual height follows the client's roof, ramp and jump pose. It never
+    // changes server collision, movement distances or placement authority.
+    if (!steering && typeof msg.renderY === 'number' && Number.isFinite(msg.renderY)) {
+      actor.renderY = Math.max(0, Math.min(SKYDIVE_ALTITUDE, msg.renderY));
+    }
     actor.yaw = msg.yaw;
     actor.pitch = msg.pitch;
     actor.aiming = msg.ads === true;
@@ -597,26 +607,7 @@ export class MatchRoom {
     actor.actionTime = typeof msg.actionTime === 'number' && Number.isFinite(msg.actionTime)
       ? Math.max(0, Math.min(1, msg.actionTime)) : 0;
 
-    // Movement speed validation
-    const maxSpeed = msg.sprint ? 9.2 : 6.2;
-    let mx = msg.move.x;
-    let mz = msg.move.z;
-    const len = Math.sqrt(mx * mx + mz * mz);
-    if (len > 1.0) {
-      mx /= len;
-      mz /= len;
-    }
-
-    const forwardX = Math.sin(actor.yaw);
-    const forwardZ = Math.cos(actor.yaw);
-    const rightX = Math.cos(actor.yaw);
-    const rightZ = -Math.sin(actor.yaw);
-
-    const worldMoveX = (rightX * mx + forwardX * mz) * maxSpeed;
-    const worldMoveZ = (rightZ * mx + forwardZ * mz) * maxSpeed;
-
-    actor.position[0] += worldMoveX * TICK_DELTA_SECONDS;
-    actor.position[2] += worldMoveZ * TICK_DELTA_SECONDS;
+    advancePosition(actor.position, msg.move, actor.yaw, travelPerInput(msg.sprint, steering));
 
     // Map bounds clamp
     const distSq = actor.position[0] * actor.position[0] + actor.position[2] * actor.position[2];
@@ -779,8 +770,7 @@ export class MatchRoom {
         { x: existing.position[0], y: existing.position[1], z: existing.position[2] },
         existing.yaw
       );
-      const verticalGap = Math.abs(bounds.minY - existingBounds.minY);
-      if (verticalGap < 0.45 && buildBoundsOverlap(bounds, existingBounds, 0.12)) {
+      if (intersectBuildVolumes(bounds, existingBounds)) {
         return false;
       }
     }
@@ -1072,6 +1062,8 @@ export class MatchRoom {
         players.push({
           id: actor.id,
           name: actor.name,
+          lastInputSeq: actor.lastInputSeq,
+          renderY: actor.renderY,
           position: [...actor.position],
           yaw: actor.yaw,
           pitch: actor.pitch,

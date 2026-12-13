@@ -22,7 +22,7 @@ export interface FortLiteNetworkRuntime {
   audio?: AudioManager;
   hud: FortLiteHud;
   getPlayer(): Actor;
-  syncDrop(height: number): void;
+  syncDrop(height: number, x: number, z: number): void;
   getStorm(): StormRuntime | null;
   getCameraYaw(): number;
   getMatchTime(): number;
@@ -67,8 +67,16 @@ export function createFortLiteNetworkCallbacks(runtime: FortLiteNetworkRuntime):
       const player = runtime.getPlayer();
       const localSnap = snapshot.players.find((candidate) => candidate.id === client.playerId);
       if (localSnap) {
-        runtime.predictor.reconcile(localSnap);
-        runtime.syncDrop(localSnap.spawnState === 'grounded' ? 0 : localSnap.position[1]);
+        const [x, , z] = runtime.predictor.reconcile(localSnap);
+        if (localSnap.spawnState === 'grounded' && player.spawnState === 'grounded') {
+          // Correct horizontal drift without pulling feet off the local terrain.
+          if (localSnap.lastInputSeq !== undefined && Math.hypot(x - player.position.x, z - player.position.z) > 0.35) {
+            player.position.x = x;
+            player.position.z = z;
+          }
+        } else {
+          runtime.syncDrop(localSnap.spawnState === 'grounded' ? 0 : localSnap.position[1], x, z);
+        }
         player.health = localSnap.health;
         player.maxHealth = localSnap.maxHealth;
         player.alive = localSnap.alive;

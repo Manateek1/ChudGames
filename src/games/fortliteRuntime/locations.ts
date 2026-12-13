@@ -34,6 +34,7 @@ export interface WalkableSurface {
   maxZ: number;
   height: number;
   minApproachY: number;
+  ridgeRise?: number;
 }
 
 export interface LocationResult {
@@ -106,6 +107,16 @@ function makeFloor(pos: THREE.Vector3, sizeX: number, sizeZ: number, thickness: 
   return { mesh, obstacle, walkable };
 }
 
+function addFoundation(result: LocationResult, x: number, z: number, width: number, depth: number,
+  bottom: number, top: number, color: number) {
+  const slab = makeFloor(new THREE.Vector3(x, (top + bottom) / 2, z), width, depth, top - bottom, color);
+  // Only the top is walkable. A solid wall collider here would stop the
+  // player's radius a metre before their feet could reach the next tread.
+  result.meshes.push(slab.mesh);
+  result.raycastTargets.push(slab.mesh);
+  result.walkableSurfaces.push(slab.walkable);
+}
+
 function makeRoof(pos: THREE.Vector3, sizeX: number, sizeZ: number, thickness: number, roofMap: THREE.Texture) {
   const mesh = createBoxMesh(sizeX, thickness, sizeZ, 0x566472, roofMap);
   const uv = mesh.geometry.attributes.uv;
@@ -143,28 +154,62 @@ function makePitchedRoof(pos: THREE.Vector3, sizeX: number, sizeZ: number, peakH
   return { mesh };
 }
 
-function buildBasicStructure(center: THREE.Vector3, width: number, depth: number, height: number, wallColor: number, hasPitchedRoof: boolean, surfaces: BuildingSurfaces): LocationResult {
+function buildBasicStructure(center: THREE.Vector3, width: number, depth: number, height: number, wallColor: number, hasPitchedRoof: boolean, surfaces: BuildingSurfaces, terrain: (x: number, z: number) => number): LocationResult {
   const result: LocationResult = {
     meshes: [], obstacles: [], lootSpawnPoints: [], walkableSurfaces: [], raycastTargets: [], cameraObstacles: []
   };
 
   const thickness = 0.4;
   
-  // Floor
-  const floor = makeFloor(new THREE.Vector3(center.x, center.y + thickness / 2, center.z), width, depth, thickness, 0x5a5a5a);
-  result.meshes.push(floor.mesh);
-  result.obstacles.push(floor.obstacle);
-  result.walkableSurfaces.push(floor.walkable);
-  result.raycastTargets.push(floor.mesh);
+  // A single level foundation clears the uphill corners instead of burying
+  // the door on one side and leaving a floating slab on the other.
+  let bottom = center.y;
+  let floorY = center.y;
+  for (let x = -width / 2; x <= width / 2; x += 1) {
+    for (let z = -depth / 2; z <= depth / 2; z += 1) {
+      const y = terrain(center.x + x, center.z + z);
+      bottom = Math.min(bottom, y);
+      floorY = Math.max(floorY, y);
+    }
+  }
+  floorY += 0.12;
+  center.y = floorY - thickness;
+  addFoundation(result, center.x, center.z, width, depth, bottom - 0.3, floorY, 0x68645c);
 
   // Walls (North, South, East, West)
-  const nWall = makeWall(new THREE.Vector3(center.x, center.y + thickness, center.z - depth / 2 + thickness / 2), width, height, thickness, wallColor, 0, surfaces.siding);
-  const sWall = makeWall(new THREE.Vector3(center.x, center.y + thickness, center.z + depth / 2 - thickness / 2), width, height, thickness, wallColor, 0, surfaces.siding);
+  // Two open entrances, wide enough for the player collider and the camera.
+  const opening = 3.6;
+  const side = (width - opening) / 2;
+  for (const sign of [-1, 1]) {
+    const edge = center.z + sign * depth / 2;
+    const z = edge - sign * thickness / 2;
+    for (const direction of [-1, 1]) {
+      const x = center.x + direction * (opening + side) / 2;
+      const panel = makeWall(new THREE.Vector3(x, floorY, z), side, height, thickness, wallColor, 0, surfaces.siding);
+      result.meshes.push(panel.mesh);
+      result.obstacles.push(panel.obstacle);
+      result.raycastTargets.push(panel.mesh);
+      result.cameraObstacles.push(panel.mesh);
+    }
+    const header = createBoxMesh(opening, height - 3.25, thickness, wallColor);
+    header.position.set(center.x, floorY + (height + 3.25) / 2, z);
+    result.meshes.push(header);
+    result.raycastTargets.push(header);
+    result.cameraObstacles.push(header);
+    const outside = terrain(center.x, edge + sign * 3);
+    const n = Math.max(1, Math.ceil((floorY - outside) / 0.44));
+    for (let i = 0; i < n; i++) {
+      const treadZ = edge + sign * (i + 0.5) * 3 / n;
+      const top = THREE.MathUtils.lerp(floorY, outside, (i + 0.5) / n);
+      const ground = terrain(center.x, treadZ);
+      const low = Math.min(ground, terrain(center.x - opening / 2, treadZ), terrain(center.x + opening / 2, treadZ));
+      if (top > ground) addFoundation(result, center.x, treadZ, opening, 3 / n, low - 0.4, top, 0x827768);
+    }
+  }
   const eWall = makeWall(new THREE.Vector3(center.x + width / 2 - thickness / 2, center.y + thickness, center.z), depth, height, thickness, wallColor, Math.PI / 2, surfaces.siding);
   const wWall = makeWall(new THREE.Vector3(center.x - width / 2 + thickness / 2, center.y + thickness, center.z), depth, height, thickness, wallColor, Math.PI / 2, surfaces.siding);
 
-  // Leave gaps for doors manually or just use simple walls for now, simplified for the assignment
-  for (const w of [nWall, sWall, eWall, wWall]) {
+  for (const w of [eWall, wWall]) {
     result.meshes.push(w.mesh);
     result.obstacles.push(w.obstacle);
     result.raycastTargets.push(w.mesh);
@@ -176,11 +221,22 @@ function buildBasicStructure(center: THREE.Vector3, width: number, depth: number
     const roof = makePitchedRoof(new THREE.Vector3(center.x, center.y + height + thickness + 1.5, center.z), width + 1, depth + 1, 3, surfaces.roof);
     result.meshes.push(roof.mesh);
     result.raycastTargets.push(roof.mesh);
+    result.cameraObstacles.push(roof.mesh);
   } else {
     const roof = makeRoof(new THREE.Vector3(center.x, center.y + height + thickness + 0.2, center.z), width + 1, depth + 1, 0.4, surfaces.roof);
     result.meshes.push(roof.mesh);
     result.raycastTargets.push(roof.mesh);
+    result.cameraObstacles.push(roof.mesh);
   }
+
+  // A player descending from above lands on the actual roof slope.
+  result.walkableSurfaces.push({
+    minX: center.x - (width + 1) / 2, maxX: center.x + (width + 1) / 2,
+    minZ: center.z - (depth + 1) / 2, maxZ: center.z + (depth + 1) / 2,
+    height: floorY + height + (hasPitchedRoof ? 0 : 0.4),
+    minApproachY: floorY + height - 0.5,
+    ridgeRise: hasPitchedRoof ? 3 : 0
+  });
 
   // Loot inside
   result.lootSpawnPoints.push(new THREE.Vector3(center.x, center.y + thickness + 0.5, center.z));
@@ -204,10 +260,10 @@ export function createHarborDistrict(center: THREE.Vector3, rng: SeededRandom, h
 
   // Warehouses
   const y1 = heightSampler(center.x - 15, center.z - 15);
-  merge(buildBasicStructure(new THREE.Vector3(center.x - 15, y1, center.z - 15), 20, 14, 7, 0x7a8a96, false, surfaces));
+  merge(buildBasicStructure(new THREE.Vector3(center.x - 15, y1, center.z - 15), 20, 14, 7, 0x7a8a96, false, surfaces, heightSampler));
   
   const y2 = heightSampler(center.x + 15, center.z - 15);
-  merge(buildBasicStructure(new THREE.Vector3(center.x + 15, y2, center.z - 15), 20, 14, 7, 0x7a8a96, false, surfaces));
+  merge(buildBasicStructure(new THREE.Vector3(center.x + 15, y2, center.z - 15), 20, 14, 7, 0x7a8a96, false, surfaces, heightSampler));
 
   // Dock
   const dockY = Math.min(heightSampler(center.x, center.z + 10), -0.5);
@@ -248,10 +304,10 @@ export function createHarborDistrict(center: THREE.Vector3, rng: SeededRandom, h
 
   // Boathouses
   const by1 = heightSampler(center.x - 25, center.z + 5);
-  merge(buildBasicStructure(new THREE.Vector3(center.x - 25, by1, center.z + 5), 8, 6, 4, 0x8c5a30, true, surfaces));
+  merge(buildBasicStructure(new THREE.Vector3(center.x - 25, by1, center.z + 5), 8, 6, 4, 0x8c5a30, true, surfaces, heightSampler));
 
   const by2 = heightSampler(center.x + 25, center.z + 5);
-  merge(buildBasicStructure(new THREE.Vector3(center.x + 25, by2, center.z + 5), 8, 6, 4, 0x8c5a30, true, surfaces));
+  merge(buildBasicStructure(new THREE.Vector3(center.x + 25, by2, center.z + 5), 8, 6, 4, 0x8c5a30, true, surfaces, heightSampler));
 
   return result;
 }
@@ -281,7 +337,7 @@ export function createHillSettlement(center: THREE.Vector3, rng: SeededRandom, h
   for (const offset of offsets) {
     const pos = center.clone().add(offset);
     pos.y = heightSampler(pos.x, pos.z);
-    merge(buildBasicStructure(pos, 8, 7, 5, 0x9a9080, true, surfaces));
+    merge(buildBasicStructure(pos, 8, 7, 5, 0x9a9080, true, surfaces, heightSampler));
   }
 
   // Stone walls
@@ -371,9 +427,9 @@ export function createLighthouseOverlook(center: THREE.Vector3, rng: SeededRando
   const houseX = center.x + 12;
   const houseZ = center.z + 5;
   const houseY = heightSampler(houseX, houseZ);
-  merge(buildBasicStructure(new THREE.Vector3(houseX, houseY, houseZ), 10, 8, 4.5, 0xb8a888, true, surfaces));
+  merge(buildBasicStructure(new THREE.Vector3(houseX, houseY, houseZ), 10, 8, 4.5, 0xb8a888, true, surfaces, heightSampler));
   
-  result.lootSpawnPoints.push(new THREE.Vector3(center.x - 4, baseHeight + 1, center.z));
+
 
   // Rocks
   const rockGeom = new THREE.DodecahedronGeometry(1);
@@ -390,7 +446,9 @@ export function createLighthouseOverlook(center: THREE.Vector3, rng: SeededRando
     rockMesh.rotation.set(rng.range(0, Math.PI), rng.range(0, Math.PI), rng.range(0, Math.PI));
     rockMesh.castShadow = true;
     rockMesh.receiveShadow = true;
-    
+    // Keep the lookout approach and keeper's house entrances clear.
+    if (rx < center.x && Math.abs(rz - center.z) < 6 + scale) continue;
+    if (Math.abs(rx - houseX) < 6 + scale && Math.abs(rz - houseZ) < 11 + scale) continue;
     result.meshes.push(rockMesh);
     result.raycastTargets.push(rockMesh);
     result.cameraObstacles.push(rockMesh);
@@ -405,16 +463,37 @@ export function createLighthouseOverlook(center: THREE.Vector3, rng: SeededRando
     });
   }
 
-  // Winding staircase
-  for (let i = 0; i < 12; i++) {
-    const stepX = center.x - 15 + i * 1.2;
-    const stepZ = center.z + i * 0.5;
-    const stepY = heightSampler(stepX, stepZ) + i * 0.4;
-    const step = makeFloor(new THREE.Vector3(stepX, stepY, stepZ), 3, 2, 0.4, 0x888888);
-    result.meshes.push(step.mesh);
-    result.obstacles.push(step.obstacle);
-    result.walkableSurfaces.push(step.walkable);
-    result.raycastTargets.push(step.mesh);
+  // A continuous sea-facing stair climbs to a real lookout beside the tower.
+  const landingX = center.x - 7.25;
+  const startX = center.x - 24;
+  const count = 22;
+  const run = 14 / count;
+  const startY = heightSampler(startX, center.z);
+  const deckGround = [-10, -7.25, -4.5].flatMap(dx =>
+    [-3.5, 0, 3.5].map(dz => heightSampler(center.x + dx, center.z + dz)));
+  const deckY = Math.max(baseHeight + 1.25, startY + 1, ...deckGround.map(y => y + 0.2));
+  let previous = startY;
+  for (let i = 0; i < count; i++) {
+    const x = startX + (i + 0.5) * run;
+    const ground = [-run / 2, 0, run / 2].flatMap(dx =>
+      [-2.1, 0, 2.1].map(dz => heightSampler(x + dx, center.z + dz)));
+    // Follow the hillside where it bulges above a straight flight, then
+    // distribute the remaining rise evenly to meet the deck.
+    const y = Math.min(deckY, Math.max(previous + (deckY - previous) / (count - i), Math.max(...ground) + 0.07));
+    addFoundation(result, x, center.z, run, 4.2, Math.min(...ground) - 0.4, y,
+      i % 2 ? 0x978c7a : 0xa39988);
+    previous = y;
+  }
+  addFoundation(result, landingX, center.z, 5.5, 7, Math.min(...deckGround) - 0.4, deckY, 0x8b7f70);
+  result.lootSpawnPoints.push(new THREE.Vector3(landingX, deckY + 0.5, center.z));
+  for (const sign of [-1, 1]) {
+    const rail = makeWall(new THREE.Vector3(landingX, deckY, center.z + sign * 3.4), 5.5, 0.85, 0.2, 0x514c43);
+    result.meshes.push(rail.mesh);
+    result.raycastTargets.push(rail.mesh);
+    result.obstacles.push(rail.obstacle);
+    const cap = createBoxMesh(5.6, 0.12, 0.27, 0xbf4936);
+    cap.position.set(landingX, deckY + 0.91, center.z + sign * 3.4);
+    result.meshes.push(cap);
   }
 
   return result;
@@ -440,7 +519,7 @@ export function createSmallOutpost(center: THREE.Vector3, rng: SeededRandom, hei
     const bx = center.x + (i === 0 ? -5 : 5);
     const bz = center.z + rng.range(-2, 2);
     const by = heightSampler(bx, bz);
-    merge(buildBasicStructure(new THREE.Vector3(bx, by, bz), 8, 6, 4.5, 0x778877, true, surfaces));
+    merge(buildBasicStructure(new THREE.Vector3(bx, by, bz), 8, 6, 4.5, 0x778877, true, surfaces, heightSampler));
   }
   
   // Low perimeter wall

@@ -2,6 +2,7 @@ import type { ToolPose, WorldSnapshotMessage } from './protocol';
 import { angleLerp } from '../math';
 
 export interface InterpolatedActor extends ToolPose {
+  renderY?: number;
   jumpTime?: number;
   reloadTime?: number;
   id: string;
@@ -87,6 +88,7 @@ export class SnapshotInterpolator {
           alive: toPlayer.alive,
           spawnState: toPlayer.spawnState,
           currentWeaponId: toPlayer.currentWeaponId,
+          renderY: toPlayer.renderY,
           pose: toPlayer.pose,
           actionTime: toPlayer.actionTime,
           jumpTime: toPlayer.jumpTime,
@@ -110,6 +112,8 @@ export class SnapshotInterpolator {
         alive: toPlayer.alive,
         spawnState: toPlayer.spawnState,
         currentWeaponId: toPlayer.currentWeaponId,
+        renderY: fromPlayer.renderY !== undefined && toPlayer.renderY !== undefined
+          ? fromPlayer.renderY + (toPlayer.renderY - fromPlayer.renderY) * alpha : toPlayer.renderY,
         pose: toPlayer.pose,
         actionTime: countdown(fromPlayer.actionTime, toPlayer.actionTime, alpha),
         jumpTime: countdown(fromPlayer.jumpTime, toPlayer.jumpTime, alpha),
