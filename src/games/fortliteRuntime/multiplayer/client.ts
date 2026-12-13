@@ -30,16 +30,8 @@ export interface NetworkClientCallbacks {
 }
 
 export function getDefaultServerUrl(): string {
-  // Vite env variable
-  try {
-    const envUrl = (import.meta as unknown as { env?: { VITE_FORTLITE_SERVER_URL?: string } })?.env?.VITE_FORTLITE_SERVER_URL;
-    if (envUrl) {
-      return envUrl;
-    }
-  } catch {
-    // Ignore in non-vite environments
-  }
-
+  const override = import.meta.env.VITE_FORTLITE_SERVER_URL;
+  if (override) return override;
   if (typeof window !== 'undefined') {
     const isHttps = window.location.protocol === 'https:';
     const proto = isHttps ? 'wss:' : 'ws:';
@@ -47,6 +39,9 @@ export function getDefaultServerUrl(): string {
     // Default to port 8080 when testing locally
     if (host === 'localhost' || host === '127.0.0.1') {
       return `${proto}//${host}:8080`;
+    }
+    if (host === 'chudgames.vercel.app') {
+      return 'wss://chudgames-fortlite.dillonnagar.workers.dev';
     }
     return `${proto}//${window.location.host}`;
   }
@@ -62,6 +57,10 @@ export class FortLiteNetworkClient {
   private status: ConnectionStatus = 'disconnected';
   private pingInterval: ReturnType<typeof setInterval> | null = null;
   private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
+  private handshakeTimeout: ReturnType<typeof setTimeout> | null = null;
+  private playerName = '';
+  private retryCount = 0;
+  private matchStarted = false;
   private pingMs = 0;
 
   roomCode: string | null = null;
@@ -78,22 +77,50 @@ export class FortLiteNetworkClient {
     this.callbacks = { ...this.callbacks, ...callbacks };
   }
 
-  connect(): void {
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
-      return;
-    }
-
-    this.setStatus('connecting');
+  private connect(request: Extract<ClientMessage, { type: 'create_room' | 'join_room' }>): void {
+    this.playerName = request.playerName;
+    this.setStatus(this.reconnectToken ? 'reconnecting' : 'connecting');
     try {
-      this.ws = new WebSocket(this.serverUrl);
-      this.ws.onopen = this.handleOpen.bind(this);
-      this.ws.onmessage = this.handleMessage.bind(this);
-      this.ws.onclose = this.handleClose.bind(this);
-      this.ws.onerror = this.handleError.bind(this);
+      const url = new URL(this.serverUrl);
+      if (request.type === 'join_room') url.searchParams.set('room', request.roomCode);
+      const socket = new WebSocket(url.href);
+      this.ws = socket;
+      this.handshakeTimeout = setTimeout(() => this.failConnection(), 10000);
+      socket.onopen = () => this.send(request);
+      socket.onmessage = this.handleMessage.bind(this);
+      socket.onclose = () => {
+        this.ws = null;
+        this.clearHandshake();
+        this.stopPingLoop();
+        if (!this.roomCode || !this.reconnectToken || this.retryCount >= 4) {
+          this.failConnection();
+          return;
+        }
+        this.setStatus('reconnecting');
+        this.retryCount++;
+        this.reconnectTimeout = setTimeout(() => {
+          this.reconnectTimeout = null;
+          if (this.roomCode && this.reconnectToken) {
+            this.connect({
+              type: 'join_room', roomCode: this.roomCode,
+              playerName: this.playerName, reconnectToken: this.reconnectToken
+            });
+          }
+        }, 2500);
+      };
     } catch {
-      this.setStatus('disconnected');
-      this.scheduleReconnect();
+      this.failConnection();
     }
+  }
+
+  private clearHandshake(): void {
+    if (this.handshakeTimeout) clearTimeout(this.handshakeTimeout);
+    this.handshakeTimeout = null;
+  }
+
+  private failConnection(): void {
+    this.disconnect();
+    this.callbacks.onError?.('CONNECTION_FAILED', 'Could not connect to FortLite. Please try again.');
   }
 
   private setStatus(newStatus: ConnectionStatus): void {
@@ -110,33 +137,16 @@ export class FortLiteNetworkClient {
   }
 
   createRoom(playerName: string, mode: 'solo' | 'duos' = 'solo'): void {
-    this.ensureConnected(() => {
-      this.send({
-        type: 'create_room',
-        playerName,
-        mode
-      });
-    });
+    this.connect({ type: 'create_room', playerName, mode });
   }
 
   joinRoom(roomCode: string, playerName: string): void {
     const code = roomCode.toUpperCase().trim();
-    this.roomCode = code;
-
-    // Check stored reconnect token
-    let savedToken: string | undefined;
-    if (typeof window !== 'undefined') {
-      savedToken = window.sessionStorage.getItem(`fortlite_token_${code}`) ?? undefined;
-    }
-
-    this.ensureConnected(() => {
-      this.send({
-        type: 'join_room',
-        roomCode: code,
-        playerName,
-        reconnectToken: savedToken
-      });
-    });
+    let reconnectToken: string | undefined;
+    try {
+      reconnectToken = sessionStorage.getItem(`fortlite_token_${code}`) ?? undefined;
+    } catch { /* Storage is optional. */ }
+    this.connect({ type: 'join_room', roomCode: code, playerName, reconnectToken });
   }
 
   toggleReady(isReady: boolean): void {
@@ -156,51 +166,6 @@ export class FortLiteNetworkClient {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
     }
-  }
-
-  private ensureConnected(onReady: () => void): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      onReady();
-    } else {
-      this.connect();
-      const checkTimer = setInterval(() => {
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-          clearInterval(checkTimer);
-          onReady();
-        }
-      }, 50);
-    }
-  }
-
-  private handleOpen(): void {
-    this.setStatus('connected');
-    this.startPingLoop();
-  }
-
-  private handleClose(): void {
-    this.stopPingLoop();
-    this.setStatus('disconnected');
-    if (this.roomCode && this.reconnectToken) {
-      this.setStatus('reconnecting');
-      this.scheduleReconnect();
-    }
-  }
-
-  private handleError(): void {
-    this.stopPingLoop();
-    this.setStatus('disconnected');
-  }
-
-  private scheduleReconnect(): void {
-    if (this.reconnectTimeout) {
-      return;
-    }
-    this.reconnectTimeout = setTimeout(() => {
-      this.reconnectTimeout = null;
-      if (this.status !== 'connected' && this.roomCode) {
-        this.connect();
-      }
-    }, 2500);
   }
 
   private startPingLoop(): void {
@@ -225,35 +190,33 @@ export class FortLiteNetworkClient {
       const msg = JSON.parse(event.data as string) as ServerMessage;
 
       switch (msg.type) {
-        case 'room_created': {
-          this.roomCode = msg.roomCode;
-          this.playerId = msg.playerId;
-          this.reconnectToken = msg.reconnectToken;
-          this.isHost = msg.isHost;
-          if (typeof window !== 'undefined') {
-            window.sessionStorage.setItem(`fortlite_token_${msg.roomCode}`, msg.reconnectToken);
-          }
-          break;
-        }
-
+        case 'room_created':
         case 'room_joined': {
+          this.clearHandshake();
+          this.retryCount = 0;
           this.roomCode = msg.roomCode;
           this.playerId = msg.playerId;
           this.reconnectToken = msg.reconnectToken;
           this.isHost = msg.isHost;
-          if (typeof window !== 'undefined') {
-            window.sessionStorage.setItem(`fortlite_token_${msg.roomCode}`, msg.reconnectToken);
-          }
+          try {
+            sessionStorage.setItem(`fortlite_token_${msg.roomCode}`, msg.reconnectToken);
+          } catch { /* In-memory reconnect still works. */ }
+          this.setStatus('connected');
+          this.startPingLoop();
           break;
         }
 
         case 'lobby_update': {
+          this.isHost = msg.players.some(player => player.id === this.playerId && player.isHost);
           this.callbacks.onLobbyUpdate?.(msg.players, msg.countdown);
           break;
         }
 
         case 'match_starting': {
-          this.callbacks.onMatchStarting?.(msg);
+          if (!this.matchStarted) {
+            this.matchStarted = true;
+            this.callbacks.onMatchStarting?.(msg);
+          }
           break;
         }
 
@@ -299,6 +262,7 @@ export class FortLiteNetworkClient {
         }
 
         case 'error': {
+          this.disconnect();
           this.callbacks.onError?.(msg.code, msg.message);
           break;
         }
@@ -309,12 +273,16 @@ export class FortLiteNetworkClient {
   }
 
   disconnect(): void {
+    this.clearHandshake();
     this.stopPingLoop();
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
     }
     if (this.ws) {
+      this.ws.onopen = null;
+      this.ws.onmessage = null;
+      this.ws.onclose = null;
       this.ws.close();
       this.ws = null;
     }

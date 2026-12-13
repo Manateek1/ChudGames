@@ -1,10 +1,15 @@
-import type { WebSocket } from 'ws';
 import type { BuildPieceType, MaterialType, AmmoType } from '../src/games/fortliteRuntime/types';
 import type { BotSkillProfile } from '../src/games/fortliteRuntime/bots';
 
+export interface MatchSocket {
+  readonly readyState: number;
+  send(data: string): void;
+  close(): void;
+}
+
 export interface ServerClient {
   id: string;
-  ws: WebSocket | null;
+  ws: MatchSocket | null;
   name: string;
   reconnectToken: string;
   isHost: boolean;

@@ -1,5 +1,3 @@
-import type { WebSocket } from 'ws';
-import crypto from 'node:crypto';
 import type {
   ClientMessage,
   ServerMessage,
@@ -9,9 +7,11 @@ import type {
   StormSnapshot,
   BuildSnapshot,
   LootSnapshot,
-  MatchPlacement
+  MatchPlacement,
+  MatchStartingMessage
 } from './protocol.ts';
 import type {
+  MatchSocket,
   ServerClient,
   ServerActor,
   ServerBuildPiece,
@@ -65,6 +65,7 @@ export class MatchRoom {
   readonly createdAt = Date.now();
   state: 'lobby' | 'countdown' | 'in_game' | 'ended' = 'lobby';
 
+  matchStart?: MatchStartingMessage;
   private clients = new Map<string, ServerClient>();
   private actors = new Map<string, ServerActor>();
   private buildPieces = new Map<string, ServerBuildPiece>();
@@ -133,7 +134,7 @@ export class MatchRoom {
   // --- Client & Connection Management ---
 
   createOrJoinClient(
-    ws: WebSocket,
+    ws: MatchSocket,
     playerName: string,
     reconnectToken?: string
   ): { client: ServerClient; isReconnect: boolean } {
@@ -143,7 +144,9 @@ export class MatchRoom {
     if (reconnectToken) {
       for (const existing of this.clients.values()) {
         if (existing.reconnectToken === reconnectToken) {
+          const previous = existing.ws;
           existing.ws = ws;
+          if (previous && previous !== ws) previous.close();
           existing.disconnectedAt = null;
           existing.lastSeenTime = Date.now();
           const hasHost = Array.from(this.clients.values()).some((c) => c.ws !== null && c.isHost);
@@ -156,8 +159,8 @@ export class MatchRoom {
     }
 
     const clientId = `client_${crypto.randomUUID().slice(0, 8)}`;
-    const newReconnectToken = crypto.randomBytes(16).toString('hex');
-    const isHost = this.clients.size === 0;
+    const newReconnectToken = crypto.randomUUID();
+    const isHost = this.activeClientCount === 0;
 
     const client: ServerClient = {
       id: clientId,
@@ -173,11 +176,10 @@ export class MatchRoom {
     };
 
     this.clients.set(clientId, client);
-    this.broadcastLobbyUpdate();
     return { client, isReconnect: false };
   }
 
-  handleDisconnect(ws: WebSocket): void {
+  handleDisconnect(ws: MatchSocket): void {
     let disconnectedHost = false;
     for (const client of this.clients.values()) {
       if (client.ws === ws) {
@@ -201,7 +203,7 @@ export class MatchRoom {
     this.broadcastLobbyUpdate();
   }
 
-  handleMessage(ws: WebSocket, raw: string): void {
+  handleMessage(ws: MatchSocket, raw: string): void {
     let client: ServerClient | null = null;
     for (const c of this.clients.values()) {
       if (c.ws === ws) {
@@ -354,7 +356,7 @@ export class MatchRoom {
             { definitionId: 'auto-shotgun', magAmmo: 6 }
           ],
           activeWeaponIndex: 0,
-          ammo: { light: 72, medium: 0, heavy: 0, shells: 24 },
+          ammo: { light: 72, shells: 24 },
           materials: { wood: 60, stone: 40, metal: 20 },
           mode: 'weapon'
         }
@@ -398,7 +400,7 @@ export class MatchRoom {
             { definitionId: 'tactical-smg', magAmmo: 30 }
           ],
           activeWeaponIndex: 0,
-          ammo: { light: 90, medium: 0, heavy: 0, shells: 12 },
+          ammo: { light: 90, shells: 12 },
           materials: { wood: 60, stone: 30, metal: 0 },
           mode: 'weapon'
         },
@@ -422,11 +424,12 @@ export class MatchRoom {
     // Spawn starter loot around map
     this.seedWorldLoot();
 
-    this.broadcast({
+    this.matchStart = {
       type: 'match_starting',
       seed: MULTIPLAYER_MAP_SEED,
       dropStartPositions: dropStarts
-    });
+    };
+    this.broadcast(this.matchStart);
   }
 
   private seedWorldLoot(): void {
@@ -491,6 +494,13 @@ export class MatchRoom {
       return;
     }
 
+    if (this.state === 'lobby' && this.tick % TICK_RATE_HZ === 0) {
+      for (const [id, client] of this.clients) {
+        if (client.disconnectedAt && Date.now() - client.disconnectedAt > RECONNECT_GRACE_PERIOD_MS) {
+          this.clients.delete(id);
+        }
+      }
+    }
     if (this.state !== 'in_game') {
       return;
     }
@@ -1130,7 +1140,7 @@ export class MatchRoom {
   // --- Network Helpers ---
 
   broadcastLobbyUpdate(): void {
-    const players: LobbyPlayer[] = Array.from(this.clients.values()).map((c) => ({
+    const players: LobbyPlayer[] = Array.from(this.clients.values()).filter(c => c.ws).map((c) => ({
       id: c.id,
       name: c.name,
       isHost: c.isHost,
@@ -1169,10 +1179,13 @@ export class MatchRoom {
   }
 
   canAcceptClient(reconnectToken?: string): boolean {
-    if (reconnectToken && Array.from(this.clients.values()).some((client) => client.reconnectToken === reconnectToken)) {
-      return true;
+    if (this.state === 'ended') return false;
+    if (reconnectToken) {
+      const client = Array.from(this.clients.values()).find(c => c.reconnectToken === reconnectToken);
+      if (client) return client.disconnectedAt === null ||
+        Date.now() - client.disconnectedAt <= RECONNECT_GRACE_PERIOD_MS;
     }
-    return !this.isFull;
+    return this.state === 'lobby' && !this.isFull;
   }
 
   /**

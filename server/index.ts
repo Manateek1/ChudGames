@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { RoomManager } from './roomManager.ts';
-import type { ClientMessage } from './protocol.ts';
+import { enterRoom } from './handshake.ts';
 
 const PORT = Number(process.env.PORT || 8080);
 const roomManager = new RoomManager();
@@ -41,68 +41,9 @@ wss.on('connection', (ws: WebSocket) => {
   ws.on('message', (data: Buffer | string) => {
     const raw = data.toString();
 
-    // If not yet in a room, listen for create_room or join_room
     if (!currentRoom) {
-      try {
-        const msg = JSON.parse(raw) as ClientMessage;
-        if (msg.type === 'create_room') {
-          const room = roomManager.createRoom();
-          currentRoom = room;
-          const { client } = room.createOrJoinClient(ws, msg.playerName);
-          ws.send(JSON.stringify({
-            type: 'room_created',
-            roomCode: room.roomCode,
-            playerId: client.id,
-            reconnectToken: client.reconnectToken,
-            isHost: true
-          }));
-          return;
-        }
-
-        if (msg.type === 'join_room') {
-          const room = roomManager.getRoom(msg.roomCode);
-          if (!room) {
-            ws.send(JSON.stringify({
-              type: 'error',
-              code: 'ROOM_NOT_FOUND',
-              message: `Room code ${msg.roomCode} was not found or has expired.`
-            }));
-            return;
-          }
-
-          if (!room.canAcceptClient(msg.reconnectToken)) {
-            ws.send(JSON.stringify({
-              type: 'error',
-              code: 'ROOM_FULL',
-              message: 'This match is full. FortLite supports up to 50 players.'
-            }));
-            return;
-          }
-
-          currentRoom = room;
-          const { client } = room.createOrJoinClient(ws, msg.playerName, msg.reconnectToken);
-          ws.send(JSON.stringify({
-            type: 'room_joined',
-            roomCode: room.roomCode,
-            playerId: client.id,
-            reconnectToken: client.reconnectToken,
-            isHost: client.isHost,
-            players: []
-          }));
-          return;
-        }
-      } catch {
-        ws.send(JSON.stringify({
-          type: 'error',
-          code: 'INVALID_JSON',
-          message: 'Malformed request.'
-        }));
-        return;
-      }
-    }
-
-    // Pass message to active room
-    if (currentRoom) {
+      currentRoom = enterRoom(ws, raw, roomManager) ?? null;
+    } else {
       currentRoom.handleMessage(ws, raw);
     }
   });
