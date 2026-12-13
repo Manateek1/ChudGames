@@ -1,3 +1,4 @@
+import type { OperatorMotion } from './operatorAnimation';
 import type * as THREE from 'three';
 import type { AudioManager } from '../../engine/audio';
 import type { GraphicsQuality } from '../../types/arcade';
@@ -28,6 +29,11 @@ export interface Actor {
   headMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
   shadowMesh: THREE.Mesh;
+  motion: OperatorMotion;
+  leftElbow: THREE.Group;
+  rightElbow: THREE.Group;
+  leftKnee: THREE.Group;
+  rightKnee: THREE.Group;
   leftArmPivot: THREE.Group;
   rightArmPivot: THREE.Group;
   leftLegPivot: THREE.Group;

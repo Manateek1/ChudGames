@@ -1,3 +1,4 @@
+import { kickShot } from '../operatorAnimation';
 import * as THREE from 'three';
 import type { AudioManager } from '../../../engine/audio';
 import type { FortLiteHud } from '../ui';
@@ -21,6 +22,7 @@ export interface FortLiteNetworkRuntime {
   audio?: AudioManager;
   hud: FortLiteHud;
   getPlayer(): Actor;
+  syncDrop(height: number): void;
   getStorm(): StormRuntime | null;
   getCameraYaw(): number;
   getMatchTime(): number;
@@ -66,6 +68,7 @@ export function createFortLiteNetworkCallbacks(runtime: FortLiteNetworkRuntime):
       const localSnap = snapshot.players.find((candidate) => candidate.id === client.playerId);
       if (localSnap) {
         runtime.predictor.reconcile(localSnap);
+        runtime.syncDrop(localSnap.spawnState === 'grounded' ? 0 : localSnap.position[1]);
         player.health = localSnap.health;
         player.maxHealth = localSnap.maxHealth;
         player.alive = localSnap.alive;
@@ -107,6 +110,8 @@ export function createFortLiteNetworkCallbacks(runtime: FortLiteNetworkRuntime):
         return;
       }
 
+      const shooter = runtime.findActorById(shot.actorId);
+      if (shooter) kickShot(shooter);
       const origin = new THREE.Vector3(...shot.origin);
       const direction = new THREE.Vector3(...shot.direction);
       const impact = shot.impact
@@ -121,6 +126,8 @@ export function createFortLiteNetworkCallbacks(runtime: FortLiteNetworkRuntime):
 
     onDamageEvent: (damage) => {
       const player = runtime.getPlayer();
+      const hurt = runtime.findActorById(damage.targetId);
+      if (hurt) hurt.motion.flinch = 1;
       if (damage.targetId === client.playerId) {
         if (runtime.getPlayerDamageSoundCooldown() <= 0) {
           runtime.audio?.fortliteDamage();

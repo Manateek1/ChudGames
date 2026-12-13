@@ -1,3 +1,4 @@
+import { animateOperator, animateView, createMotion, kickShot } from './operatorAnimation';
 import { readProfileText, writeProfileText } from "../../engine/profileStorage";
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -267,12 +268,8 @@ export class FortLiteGame {
   private readonly viewModelRoot = new THREE.Group();
   private viewModelItem = new THREE.Group();
   private currentViewModelKey = '';
-  private viewModelBobTime = 0;
-  private viewModelMoveBlend = 0;
-  private viewModelKick = 0;
   private readonly viewModelSway = new THREE.Vector2();
   private readonly tempMoveInput = new THREE.Vector2();
-  private muzzleFlashTime = 0;
 
   private readonly keysDown = new Set<string>();
   private readonly justPressedKeys = new Set<string>();
@@ -446,7 +443,7 @@ export class FortLiteGame {
     this.scene.add(this.camera);
     this.raycaster.layers.enableAll();
 
-    this.viewModelRoot.position.set(0.52, -0.52, -0.88);
+    this.viewModelRoot.position.set(0.26, -0.24, -1.02);
     this.camera.add(this.viewModelRoot);
 
     this.hud = new FortLiteHud(this.shell, HELP_TEXT);
@@ -602,7 +599,8 @@ export class FortLiteGame {
       return;
     }
 
-    const deltaSeconds = Math.min(TARGET_FRAME_DELTA_SECONDS, (time - this.lastFrameTime) / 1000);
+    // Allow a bounded catch-up on slower displays without changing the fixed step.
+    const deltaSeconds = Math.min(3 * TARGET_FRAME_DELTA_SECONDS, (time - this.lastFrameTime) / 1000);
     const fps = this.fpsMeter.next(time);
     if (fps > 0) {
       this.options.onFpsChange?.(fps);
@@ -684,11 +682,7 @@ export class FortLiteGame {
     this.cameraPitch = 0.06;
     this.helpVisible = false;
     this.participantSpawns = [];
-    this.viewModelBobTime = 0;
-    this.viewModelMoveBlend = 0;
-    this.viewModelKick = 0;
     this.viewModelSway.set(0, 0);
-    this.muzzleFlashTime = 0;
     this.currentViewModelKey = '';
     this.matchResultSent = false;
     this.cameraRigInitialized = false;
@@ -2137,6 +2131,11 @@ export class FortLiteGame {
     this.actors.push(this.player);
 
     if (this.networkClient) {
+      // The server starts every human with these two slots already equipped.
+      for (const definition of WEAPON_DEFINITIONS.slice(0, 2)) {
+        this.player.inventory.weapons.push({ definition, magAmmo: definition.magSize });
+      }
+      this.player.inventory.mode = 'weapon';
       this.refreshActorPresentations();
       this.cameraYaw = Math.PI;
       this.cameraPitch = -0.16;
@@ -2214,21 +2213,26 @@ export class FortLiteGame {
     head.position.y = 2.34;
     head.add(appearance.helmet);
 
+    // The operator faces +Z, so its right side lies along local -X.
     const leftArmPivot = new THREE.Group();
-    leftArmPivot.position.set(-0.48, 1.76, 0.04);
-    leftArmPivot.add(appearance.sleeve);
-
-    const rightArmPivot = new THREE.Group();
-    rightArmPivot.position.set(0.48, 1.76, 0.04);
-    rightArmPivot.add(appearance.sleeve.clone());
+    leftArmPivot.position.set(0.44, 1.77, 0);
+    const leftElbow = new THREE.Group();
+    leftElbow.position.y = -0.4;
+    leftElbow.add(appearance.forearm);
+    leftArmPivot.add(appearance.sleeve, leftElbow);
+    const rightArmPivot = leftArmPivot.clone();
+    rightArmPivot.position.x *= -1;
+    const rightElbow = rightArmPivot.children[1] as THREE.Group;
 
     const leftLegPivot = new THREE.Group();
-    leftLegPivot.position.set(-0.18, 0.7, 0.02);
-    leftLegPivot.add(appearance.boot);
-
-    const rightLegPivot = new THREE.Group();
-    rightLegPivot.position.set(0.18, 0.7, 0.02);
-    rightLegPivot.add(appearance.boot.clone());
+    leftLegPivot.position.set(0.18, 0.77, 0);
+    const leftKnee = new THREE.Group();
+    leftKnee.position.y = -0.38;
+    leftKnee.add(appearance.boot);
+    leftLegPivot.add(appearance.thigh, leftKnee);
+    const rightLegPivot = leftLegPivot.clone();
+    rightLegPivot.position.x *= -1;
+    const rightKnee = rightLegPivot.children[1] as THREE.Group;
 
     const heldItemRoot = new THREE.Group();
     heldItemRoot.position.set(0.58, 1.54, 0.24);
@@ -2309,6 +2313,8 @@ export class FortLiteGame {
       rightLegPivot,
       healthBarRoot,
       healthBarFill,
+      motion: createMotion(),
+      leftElbow, rightElbow, leftKnee, rightKnee,
       bodyParts: [visualRoot, shadow],
       detailParts: [leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot],
       heldItemRoot,
@@ -2367,12 +2373,11 @@ export class FortLiteGame {
 
   private syncActorLoadoutVisual(actor: Actor): void {
     const canShowHeldItem = actor.alive && actor.spawnState === 'grounded';
-    const equippedWeapon = canShowHeldItem && actor.inventory.mode === 'weapon'
-      ? this.getEquippedWeapon(actor)
-      : null;
-    const nextKey = actor === this.player && this.isBuildMode() && canShowHeldItem
-      ? `build-${this.selectedBuildPiece}`
-      : equippedWeapon?.definition.id ?? (canShowHeldItem && actor.inventory.mode === 'harvest' ? 'harvest' : 'hidden');
+    const remote = Boolean(this.networkClient && actor !== this.player);
+    const nextKey = !canShowHeldItem ? 'hidden'
+      : remote ? actor.motion.remoteItem
+      : actor === this.player && this.isBuildMode() ? 'build'
+      : this.getEquippedWeapon(actor)?.definition.id ?? 'harvest';
     if (nextKey !== actor.heldItemKey) {
       if (actor.heldItemMesh) {
         actor.heldItemRoot.remove(actor.heldItemMesh);
@@ -2380,23 +2385,27 @@ export class FortLiteGame {
         actor.heldItemMesh = null;
       }
 
+      actor.motion.draw = nextKey === 'hidden' ? 0 : 1;
       if (nextKey === 'harvest') {
         const tool = this.createHarvestToolMesh();
         tool.scale.setScalar(0.84);
-        tool.position.set(0.02, -0.04, -0.08);
-        tool.rotation.set(0.08, Math.PI * 0.96, 0.22);
+        tool.position.set(-0.08, 0.13, 0.52);
+        tool.rotation.z = -0.66;
         actor.heldItemRoot.add(tool);
         actor.heldItemMesh = tool;
-      } else if (nextKey.startsWith('build-')) {
+      } else if (nextKey === 'build') {
         const tool = this.createBuildToolMesh();
         tool.scale.setScalar(0.8);
+        tool.position.set(0.2, 0, -0.38);
         tool.rotation.set(0.18, Math.PI * 0.95, 0.1);
         actor.heldItemRoot.add(tool);
         actor.heldItemMesh = tool;
-      } else if (equippedWeapon) {
-        const gun = this.createWeaponDisplayModel(equippedWeapon.definition, 'pickup');
-        gun.scale.setScalar(0.78);
-        gun.rotation.set(0.22, Math.PI * 0.95, 0.08);
+      } else if (nextKey !== 'hidden') {
+        const definition = WEAPON_DEFINITIONS.find(w => w.id === nextKey);
+        if (!definition) return;
+        const gun = this.createWeaponDisplayModel(definition, 'held');
+        gun.scale.setScalar(0.65);
+        gun.rotation.y = Math.PI;
         actor.heldItemRoot.add(gun);
         actor.heldItemMesh = gun;
       }
@@ -2747,8 +2756,6 @@ export class FortLiteGame {
     for (const actor of this.actors) {
       actor.previousPosition.copy(actor.position);
     }
-    this.viewModelKick = Math.max(0, this.viewModelKick - dt * 6.5);
-    this.muzzleFlashTime = Math.max(0, this.muzzleFlashTime - dt * 7.5);
     this.viewModelSway.multiplyScalar(Math.max(0, 1 - dt * 7.5));
     this.playerDamageSoundCooldown = Math.max(0, this.playerDamageSoundCooldown - dt);
     this.enemyShotAudioCooldown = Math.max(0, this.enemyShotAudioCooldown - dt);
@@ -2821,6 +2828,7 @@ export class FortLiteGame {
       if (this.player.alive) {
         this.updateActorTimers(this.player, dt);
         this.tryAutoPickup(this.player);
+        this.updateActorVisual(this.player);
       }
     }
 
@@ -2913,7 +2921,6 @@ export class FortLiteGame {
   private processPlayer(dt: number): void {
     const actor = this.player;
     if (!actor.alive) {
-      this.viewModelMoveBlend = 0;
       const lookSensitivity = 0.0022;
       this.cameraYaw -= this.pendingLookDeltaX * lookSensitivity;
       this.cameraPitch = clamp(this.cameraPitch - this.pendingLookDeltaY * lookSensitivity, -0.65, 0.88);
@@ -2962,7 +2969,9 @@ export class FortLiteGame {
         pitch: this.cameraPitch,
         sprint: isSprinting,
         jump: this.justPressedKeys.has('Space'),
-        ads: this.isFirstPersonView()
+        ads: this.isFirstPersonView(),
+        pose: this.isBuildMode() ? 'build' : actor.inventory.mode,
+        actionTime: this.isBuildMode() ? actor.motion.place : actor.harvestCooldown
       });
     }
 
@@ -2970,7 +2979,6 @@ export class FortLiteGame {
 
     if (this.updateActorSpawnState(actor, dt, moveInput)) {
       actor.yaw = angleLerp(actor.yaw, this.cameraYaw, 0.18);
-      this.viewModelMoveBlend = 0;
       return;
     }
 
@@ -2985,11 +2993,7 @@ export class FortLiteGame {
     if (desired.lengthSq() > 0.001) {
       desired.normalize();
       const speed = isSprinting ? PLAYER_SPRINT_SPEED : PLAYER_MOVE_SPEED;
-      this.viewModelBobTime += dt * (isSprinting ? 12 : 8.5);
-      this.viewModelMoveBlend = Math.min(1, this.viewModelMoveBlend + dt * 5);
       this.moveActor(actor, desired.multiplyScalar(speed), dt);
-    } else {
-      this.viewModelMoveBlend = Math.max(0, this.viewModelMoveBlend - dt * 5.5);
     }
 
     if (this.justPressedKeys.has('Space') && actor.grounded) {
@@ -3693,10 +3697,9 @@ export class FortLiteGame {
 
     weapon.magAmmo -= 1;
     actor.fireCooldown = weapon.definition.fireInterval;
+    kickShot(actor);
 
     if (playerOwned) {
-      this.viewModelKick = Math.min(0.22, this.viewModelKick + (weapon.definition.id === 'auto-shotgun' ? 0.18 : 0.1));
-      this.muzzleFlashTime = 0.14;
       this.playerBloom.addBloom(weapon.definition.bloomPerShot ?? 0.005, weapon.definition.maxBloom ?? 0.03);
       this.telemetry.recordShot(weapon.definition.id);
       this.options.audio?.fortliteFire(weapon.definition.id);
@@ -3896,6 +3899,7 @@ export class FortLiteGame {
     actor.reloadTimer = weapon.definition.reloadDuration;
     actor.reloadWeaponId = weapon.definition.id;
     if (actor.kind === 'player') {
+      this.networkClient?.send({ type: 'reload' });
       this.showMessage(`Reloading ${weapon.definition.name}...`, 1.1);
     }
   }
@@ -3922,6 +3926,7 @@ export class FortLiteGame {
   }
 
   private tryHarvest(actor: Actor): void {
+    actor.harvestCooldown = 0.55;
     const target = this.findHarvestTarget(actor);
     if (!target) {
       if (actor.kind === 'player') {
@@ -3930,10 +3935,6 @@ export class FortLiteGame {
       return;
     }
 
-    actor.harvestCooldown = 0.55;
-    if (actor.kind === 'player') {
-      this.viewModelKick = Math.min(0.16, this.viewModelKick + 0.08);
-    }
     if (target.kind === 'resource') {
       this.harvestNode(actor, target.node);
       return;
@@ -3997,6 +3998,7 @@ export class FortLiteGame {
       return;
     }
 
+    actor.motion.place = 1;
     actor.inventory.materials[materialType] -= BUILD_COST;
     const piece = this.addBuildPiece(pieceType, materialType, placement.position, placement.yaw);
     if (actor.kind === 'player') {
@@ -4410,80 +4412,26 @@ export class FortLiteGame {
     const indicatorDistance = this.getIndicatorDistance();
     const heldItemDistance = this.getHeldItemVisualDistance();
     const shadowDistance = this.getShadowDistance();
-    const useDetailedAnimation =
-      actor === this.player ||
-      distanceToPlayer <= detailedVisualDistance;
+    // Keep human players articulated out to the quality profile's render limit.
+    const humanInRange = actor.kind === 'player' && distanceToPlayer <= this.getActorRenderDistance();
+    const useDetailedAnimation = humanInRange || distanceToPlayer <= detailedVisualDistance;
     for (const part of actor.detailParts) {
       part.visible = useDetailedAnimation;
     }
     const material = actor.ringMesh.material as THREE.MeshBasicMaterial;
-    const frameDistance = horizontalDistance(actor.position, actor.lastPosition);
-    const targetMoveBlend = actor.spawnState === 'grounded'
-      ? clamp(frameDistance / Math.max(0.001, PLAYER_SPRINT_SPEED * FIXED_TIMESTEP), 0, 1)
-      : actor.spawnState === 'parachuting'
-        ? 0.24
-        : 0;
-    actor.moveBlend = THREE.MathUtils.lerp(actor.moveBlend, targetMoveBlend, actor.spawnState === 'grounded' ? 0.28 : 0.16);
-    actor.stepTime += FIXED_TIMESTEP * THREE.MathUtils.lerp(2.1, 7.5, actor.moveBlend);
-    actor.lastPosition.copy(actor.position);
-
-    let idleBreath = 0;
-    let torsoSway = 0;
-    let strideBob = 0;
-    let swing = 0;
-    if (useDetailedAnimation) {
-      swing = Math.sin(actor.stepTime) * 0.4 * actor.moveBlend;
-      const counterSwing = Math.sin(actor.stepTime + Math.PI) * 0.4 * actor.moveBlend;
-      idleBreath = Math.sin(this.matchTime * 2.4 + actor.stepTime * 0.16) * (actor.spawnState === 'grounded' ? 0.02 : 0.012);
-      torsoSway = Math.cos(actor.stepTime * 0.42) * 0.05 * actor.moveBlend;
-      strideBob = Math.abs(Math.cos(actor.stepTime * 1.5)) * 0.045 * actor.moveBlend;
-      const airborneLean = actor.spawnState === 'parachuting' ? 0.28 : 0;
-      actor.visualRoot.rotation.x = airborneLean;
-      actor.visualRoot.rotation.y = torsoSway * 0.2;
-      actor.visualRoot.rotation.z = actor.spawnState === 'parachuting' ? Math.sin(actor.stepTime * 0.5) * 0.04 : torsoSway * 0.24;
-      actor.visualRoot.position.set(torsoSway * 0.07, idleBreath + strideBob, 0);
-      actor.bodyMesh.rotation.x = actor.spawnState === 'parachuting' ? 0.08 : idleBreath * 0.45 + strideBob * 0.18;
-      actor.bodyMesh.rotation.y = torsoSway * 0.12;
-      actor.bodyMesh.rotation.z = torsoSway * 0.2;
-      actor.headMesh.rotation.x = actor.spawnState === 'parachuting' ? -0.04 : idleBreath * 0.55;
-      actor.headMesh.rotation.y = torsoSway * 0.3;
-      actor.leftArmPivot.rotation.x = actor.spawnState === 'parachuting' ? -0.74 : swing * 0.55 - 0.1;
-      actor.rightArmPivot.rotation.x = actor.spawnState === 'parachuting' ? -0.7 : counterSwing * 0.55 - 0.1;
-      actor.leftArmPivot.rotation.z = actor.spawnState === 'parachuting' ? -0.08 : -0.12 - torsoSway * 0.72;
-      actor.rightArmPivot.rotation.z = actor.spawnState === 'parachuting' ? 0.08 : 0.12 + torsoSway * 0.72;
-      actor.leftLegPivot.rotation.x = actor.spawnState === 'parachuting' ? 0.34 : counterSwing * 0.58 + 0.04;
-      actor.rightLegPivot.rotation.x = actor.spawnState === 'parachuting' ? 0.34 : swing * 0.58 + 0.04;
-      actor.leftLegPivot.rotation.z = actor.spawnState === 'parachuting' ? 0.06 : -0.02 + torsoSway * 0.18;
-      actor.rightLegPivot.rotation.z = actor.spawnState === 'parachuting' ? -0.06 : 0.02 - torsoSway * 0.18;
-    } else {
-      actor.visualRoot.rotation.set(0, 0, 0);
-      actor.visualRoot.position.set(0, 0, 0);
-      actor.bodyMesh.rotation.set(0, 0, 0);
-      actor.headMesh.rotation.set(0, 0, 0);
-      actor.leftArmPivot.rotation.set(-0.1, 0, -0.12);
-      actor.rightArmPivot.rotation.set(-0.1, 0, 0.12);
-      actor.leftLegPivot.rotation.set(0.04, 0, -0.02);
-      actor.rightLegPivot.rotation.set(0.04, 0, 0.02);
-    }
     actor.parachuteGroup.visible = actor.spawnState === 'parachuting';
-    const showHeldItem = actor === this.player || distanceToPlayer <= heldItemDistance;
-    if (showHeldItem) {
+    if (humanInRange || distanceToPlayer <= heldItemDistance) {
       this.syncActorLoadoutVisual(actor);
-    }
-    if (!showHeldItem) {
-      actor.heldItemRoot.visible = false;
     } else {
-      actor.heldItemRoot.position.set(
-        0.58 + torsoSway * 0.05,
-        1.54 + idleBreath + (actor.spawnState === 'grounded' ? strideBob * 0.5 : 0.06),
-        0.24
-      );
-      actor.heldItemRoot.rotation.set(
-        actor.spawnState === 'parachuting' ? 0.42 : 0.16 + swing * 0.08,
-        -0.44,
-        actor.spawnState === 'parachuting' ? -0.26 : 0.08 + torsoSway * 0.28
-      );
+      actor.heldItemRoot.visible = false;
     }
+    const remote = Boolean(this.networkClient && actor !== this.player);
+    const remaining = remote ? actor.motion.remoteReload : actor.reloadTimer;
+    const duration = remaining > 0
+      ? WEAPON_DEFINITIONS.find(w => w.id === actor.heldItemKey)?.reloadDuration ?? 0 : 0;
+    if (actor === this.player) actor.motion.pitch = this.cameraPitch;
+    animateOperator(actor, FIXED_TIMESTEP, this.matchTime, useDetailedAnimation,
+      remaining, duration, remote ? actor.motion.remoteAim : actor === this.player && this.isFirstPersonView());
 
     const ringOpacity = actor === this.player
       ? 0
@@ -4580,6 +4528,9 @@ export class FortLiteGame {
 
         actor.inventory.mode = 'weapon';
         actor.inventory.weaponIndex = this.getWeaponSlotIndexById(pickup.weapon.id);
+        if (actor === this.player) {
+          this.networkClient?.send({ type: 'switch_slot', slotIndex: actor.inventory.weaponIndex });
+        }
         actor.inventory.ammo[pickup.weapon.ammoType] += pickup.weapon.reservePickup;
         if (actor.kind === 'player') {
           this.options.audio?.fortlitePickup();
@@ -4640,6 +4591,7 @@ export class FortLiteGame {
       return;
     }
 
+    if (reason === 'weapon') target.motion.flinch = 1;
     target.health -= amount;
     if (target.kind === 'player' && amount > 0.01) {
       if (this.playerDamageSoundCooldown <= 0) {
@@ -5294,6 +5246,9 @@ export class FortLiteGame {
     }
     actor.inventory.mode = 'weapon';
     actor.inventory.weaponIndex = slotIndex;
+    if (actor === this.player && switchingWeapons) {
+      this.networkClient?.send({ type: 'switch_slot', slotIndex });
+    }
     return true;
   }
 
@@ -5387,8 +5342,6 @@ export class FortLiteGame {
     this.lastFirstPersonView = false;
     this.pendingLookDeltaX = 0;
     this.pendingLookDeltaY = 0;
-    this.viewModelKick = 0;
-    this.viewModelMoveBlend = 0;
     this.viewModelSway.set(0, 0);
     this.syncViewModel(true);
     this.showMessage('Your duo partner is still alive. Control swapped to them.', 2.6);
@@ -5840,30 +5793,7 @@ export class FortLiteGame {
       return;
     }
 
-    const bobX = Math.sin(this.viewModelBobTime * 1.9) * 0.028 * this.viewModelMoveBlend;
-    const bobY = Math.abs(Math.cos(this.viewModelBobTime * 3.8)) * 0.026 * this.viewModelMoveBlend;
-    const reloadTilt = this.player.reloadTimer > 0
-      ? Math.sin(this.matchTime * 11) * 0.04 + 0.18
-      : 0;
-
-    this.viewModelItem.position.set(
-      bobX + this.viewModelSway.x * 1.6,
-      bobY + this.viewModelSway.y * 1.6 - this.viewModelKick * 0.22,
-      this.viewModelKick * 0.42
-    );
-    this.viewModelItem.rotation.set(
-      0.02 + this.viewModelSway.y * 2.2 + reloadTilt,
-      0.06 + this.viewModelSway.x * 1.8 - reloadTilt * 0.35,
-      -0.04 - this.viewModelSway.x * 3.2
-    );
-
-    const muzzleFlash = this.viewModelItem.getObjectByName('muzzleFlash');
-    if (muzzleFlash) {
-      muzzleFlash.visible = this.muzzleFlashTime > 0;
-      if (muzzleFlash instanceof THREE.Mesh) {
-        muzzleFlash.scale.setScalar(0.75 + this.muzzleFlashTime * 2.2);
-      }
-    }
+    animateView(this.viewModelItem, this.player, this.viewModelSway);
   }
 
   private createViewModelMesh(key: string, weapon: WeaponDefinition | null): THREE.Group {
@@ -5871,19 +5801,20 @@ export class FortLiteGame {
     const sleeveMaterial = new THREE.MeshStandardMaterial({ color: 0x29384a, roughness: 0.74 });
     const gloveMaterial = new THREE.MeshStandardMaterial({ color: 0xf1d0b2, roughness: 0.9 });
 
-    const makeArm = (x: number, y: number, z: number, rotZ: number): void => {
+    const makeArm = (x: number, y: number, z: number, support: boolean): void => {
+      const arm = new THREE.Group();
+      arm.name = support ? 'supportHand' : 'gripHand';
       const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.58, 0.2), sleeveMaterial);
-      forearm.position.set(x, y, z);
-      forearm.rotation.z = rotZ;
-
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), gloveMaterial);
-      hand.position.set(x, y - 0.3, z - 0.04);
-
-      root.add(forearm, hand);
+      forearm.position.set(x + (support ? -0.16 : 0.12), y - 0.17, z + 0.19);
+      forearm.rotation.set(-0.86, 0, support ? -0.55 : 0.42);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.104, 10, 8), gloveMaterial);
+      hand.position.set(x, y, z);
+      arm.add(forearm, hand);
+      root.add(arm);
     };
 
-    makeArm(0.32, -0.04, -0.02, -0.42);
-    makeArm(-0.02, -0.1, -0.36, 0.32);
+    makeArm(0.04, -0.13, 0.08, false);
+    makeArm(-0.06, -0.12, -0.32, true);
 
     if (key === 'harvest') {
       root.add(this.createHarvestToolMesh());
@@ -5897,8 +5828,8 @@ export class FortLiteGame {
 
     if (weapon) {
       const gun = this.createWeaponDisplayModel(weapon, 'view');
-      gun.position.set(0.1, -0.22, -0.2);
-      gun.rotation.y = Math.PI;
+      gun.scale.setScalar(0.65);
+      gun.position.set(0, 0, -0.04);
       root.add(gun);
     }
 
@@ -5913,7 +5844,13 @@ export class FortLiteGame {
     );
     stick.position.set(0.1, -0.16, -0.62);
     stick.rotation.z = 0.66;
-    tool.add(stick);
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.72, 0.16, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x67d9e9, metalness: 0.42, roughness: 0.42 })
+    );
+    head.position.set(-0.40, 0.49, -0.62);
+    head.rotation.z = stick.rotation.z;
+    tool.add(stick, head);
     return tool;
   }
 
@@ -5945,7 +5882,7 @@ export class FortLiteGame {
     return tool;
   }
 
-  private createWeaponDisplayModel(weapon: WeaponDefinition, variant: 'pickup' | 'view'): THREE.Group {
+  private createWeaponDisplayModel(weapon: WeaponDefinition, variant: 'pickup' | 'view' | 'held'): THREE.Group {
     const group = new THREE.Group();
     const mainColor = weapon.color;
     const metalColor = variant === 'view' ? 0xd7e1ea : 0xc6d2dd;
@@ -5985,6 +5922,7 @@ export class FortLiteGame {
       new THREE.BoxGeometry(0.14, weapon.id === 'tactical-smg' ? 0.34 : 0.28, 0.18),
       new THREE.MeshStandardMaterial({ color: 0x394551, roughness: 0.62, metalness: 0.32 })
     );
+    magazine.name = 'reloadProp';
     magazine.position.set(0, -0.2, weapon.id === 'tactical-smg' ? -0.1 : 0.05);
     magazine.rotation.x = weapon.id === 'tactical-smg' ? -0.08 : -0.18;
 
@@ -6015,16 +5953,7 @@ export class FortLiteGame {
       group.add(pump);
     }
 
-    if (variant === 'view') {
-      const muzzleFlash = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.11, 0),
-        new THREE.MeshStandardMaterial({ color: 0xffd18a, emissive: 0xff9c45, emissiveIntensity: 0.95, roughness: 0.25 })
-      );
-      muzzleFlash.name = 'muzzleFlash';
-      muzzleFlash.visible = false;
-      muzzleFlash.position.set(0.01, 0.03, -bodyLength * 0.5 - barrelLength * 0.92);
-      group.add(muzzleFlash);
-    } else {
+    if (variant !== 'view') {
       // Each visible floor weapon costs one model draw, even with dozens
       // of additional pickups placed around the island.
       const parts = group.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
@@ -6043,20 +5972,25 @@ export class FortLiteGame {
       }
       group.clear().add(model);
     }
+    if (variant !== 'pickup') {
+      const muzzleFlash = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.11, 0),
+        new THREE.MeshStandardMaterial({ color: 0xffd18a, emissive: 0xff9c45, emissiveIntensity: 0.95, roughness: 0.25 })
+      );
+      muzzleFlash.name = 'muzzleFlash';
+      muzzleFlash.visible = false;
+      muzzleFlash.position.set(0.01, 0.03, -bodyLength * 0.5 - barrelLength * 0.92);
+      group.add(muzzleFlash);
+    }
 
     return group;
   }
 
   private getShotVisualOrigin(actor: Actor): THREE.Vector3 {
-    if (actor.kind !== 'player') {
+    if (actor !== this.player || !this.isFirstPersonView()) {
+      const flash = actor.heldItemMesh?.getObjectByName('muzzleFlash');
+      if (flash) return flash.getWorldPosition(this.tempVectorF);
       return this.tempVectorF.copy(actor.position).setY(actor.position.y + PLAYER_EYE_HEIGHT);
-    }
-
-    if (!this.isFirstPersonView()) {
-      const right = this.tempVectorG.set(Math.sin(actor.yaw + Math.PI * 0.5), 0, Math.cos(actor.yaw + Math.PI * 0.5));
-      return this.tempVectorF.copy(actor.position)
-        .add(this.tempVectorH.set(0, 1.62, 0))
-        .addScaledVector(right, 0.44);
     }
 
     this.camera.updateMatrixWorld(true);
@@ -6121,6 +6055,11 @@ export class FortLiteGame {
       audio: this.options.audio,
       hud: this.hud,
       getPlayer: () => this.player,
+      syncDrop: (height) => {
+        if (this.player.spawnState !== 'parachuting') return;
+        const progress = clamp(1 - height / SKYDIVE_ALTITUDE, 0, 1);
+        this.player.spawnTimer = Math.max(this.player.spawnTimer, progress * PARACHUTE_DURATION);
+      },
       getStorm: () => this.storm,
       getCameraYaw: () => this.cameraYaw,
       getMatchTime: () => this.matchTime,
@@ -6205,36 +6144,22 @@ export class FortLiteGame {
     actor.maxHealth = data.maxHealth;
     actor.alive = data.alive;
     actor.group.visible = actor.alive;
-    actor.group.position.copy(actor.position);
-    actor.group.rotation.y = actor.yaw;
-
-    actor.parachuteGroup.visible = data.spawnState === 'skydive' || data.spawnState === 'gliding';
-
-    const hpRatio = clamp(actor.health / Math.max(1, actor.maxHealth), 0, 1);
-    actor.healthBarFill.scale.x = hpRatio;
-    actor.healthBarRoot.visible = actor.alive && actor.health < actor.maxHealth;
-
-    if (data.currentWeaponId && data.currentWeaponId !== actor.heldItemKey) {
-      const def = WEAPON_DEFINITIONS.find((w) => w.id === data.currentWeaponId);
-      if (def) {
-        if (actor.heldItemMesh) {
-          this.disposeObject(actor.heldItemMesh);
-          actor.heldItemMesh = null;
-        }
-        const gun = this.createWeaponDisplayModel(def, 'pickup');
-        gun.scale.setScalar(0.78);
-        gun.rotation.set(0.22, Math.PI * 0.95, 0.08);
-        actor.heldItemRoot.add(gun);
-        actor.heldItemMesh = gun;
-        actor.heldItemKey = data.currentWeaponId;
-      }
-    } else if (!data.currentWeaponId && actor.heldItemKey !== 'hidden') {
-      if (actor.heldItemMesh) {
-        this.disposeObject(actor.heldItemMesh);
-        actor.heldItemMesh = null;
-      }
-      actor.heldItemKey = 'hidden';
+    if (!actor.alive) return;
+    actor.spawnState = data.spawnState === 'grounded' ? 'grounded' : 'parachuting';
+    actor.grounded = actor.spawnState === 'grounded' && !data.jumpTime;
+    if (actor.spawnState === 'grounded') {
+      // Server heights are relative to the ground. Render on the island surface.
+      actor.position.y += this.sampleBaseTerrainHeight(actor.position.x, actor.position.z);
+      if (data.jumpTime) actor.position.y += 1.4 * Math.sin(Math.PI * data.jumpTime);
     }
+    const m = actor.motion;
+    m.pitch = clamp(data.pitch, -0.65, 0.88);
+    m.remoteAim = Boolean(data.isAiming);
+    m.remoteItem = data.pose === 'build' || data.pose === 'harvest' ? data.pose : data.currentWeaponId ?? 'hidden';
+    m.remoteReload = data.pose === 'harvest' || data.pose === 'build' ? 0 : data.reloadTime ?? 0;
+    m.place = data.pose === 'build' ? data.actionTime ?? 0 : 0;
+    actor.harvestCooldown = data.pose === 'harvest' ? data.actionTime ?? 0 : 0;
+    this.updateActorVisual(actor);
   }
 
   private syncBuildSnapshots(builds: BuildSnapshot[]): void {

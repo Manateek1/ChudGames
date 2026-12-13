@@ -1,7 +1,9 @@
-import type { WorldSnapshotMessage } from './protocol';
+import type { ToolPose, WorldSnapshotMessage } from './protocol';
 import { angleLerp } from '../math';
 
-export interface InterpolatedActor {
+export interface InterpolatedActor extends ToolPose {
+  jumpTime?: number;
+  reloadTime?: number;
   id: string;
   position: [number, number, number];
   yaw: number;
@@ -12,6 +14,11 @@ export interface InterpolatedActor {
   spawnState: 'skydive' | 'gliding' | 'grounded';
   currentWeaponId: string | null;
   isAiming?: boolean;
+}
+
+// Interpolate decay only. A new action must start at full strength.
+function countdown(from = 0, to = 0, alpha: number) {
+  return from > to ? from + (to - from) * alpha : to;
 }
 
 /**
@@ -80,6 +87,10 @@ export class SnapshotInterpolator {
           alive: toPlayer.alive,
           spawnState: toPlayer.spawnState,
           currentWeaponId: toPlayer.currentWeaponId,
+          pose: toPlayer.pose,
+          actionTime: toPlayer.actionTime,
+          jumpTime: toPlayer.jumpTime,
+          reloadTime: toPlayer.reloadTime,
           isAiming: toPlayer.isAiming
         });
         continue;
@@ -99,6 +110,10 @@ export class SnapshotInterpolator {
         alive: toPlayer.alive,
         spawnState: toPlayer.spawnState,
         currentWeaponId: toPlayer.currentWeaponId,
+        pose: toPlayer.pose,
+        actionTime: countdown(fromPlayer.actionTime, toPlayer.actionTime, alpha),
+        jumpTime: countdown(fromPlayer.jumpTime, toPlayer.jumpTime, alpha),
+        reloadTime: countdown(fromPlayer.reloadTime, toPlayer.reloadTime, alpha),
         isAiming: toPlayer.isAiming
       });
     }
@@ -116,6 +131,7 @@ export class SnapshotInterpolator {
           maxHealth: toBot.maxHealth,
           alive: toBot.alive,
           spawnState: toBot.spawnState,
+          reloadTime: toBot.reloadTime,
           currentWeaponId: toBot.currentWeaponId
         });
         continue;
@@ -134,6 +150,7 @@ export class SnapshotInterpolator {
         maxHealth: toBot.maxHealth,
         alive: toBot.alive,
         spawnState: toBot.spawnState,
+        reloadTime: countdown(fromBot.reloadTime, toBot.reloadTime, alpha),
         currentWeaponId: toBot.currentWeaponId
       });
     }

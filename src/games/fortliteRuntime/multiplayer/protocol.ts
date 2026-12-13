@@ -35,7 +35,12 @@ export interface LobbyPlayer {
   ping: number;
 }
 
-export interface PlayerInputMessage {
+export interface ToolPose {
+  pose?: 'weapon' | 'harvest' | 'build';
+  actionTime?: number;
+}
+
+export interface PlayerInputMessage extends ToolPose {
   type: 'player_input';
   seq: number;
   move: { x: number; z: number };
@@ -109,7 +114,9 @@ export type ClientMessage =
   | ReloadMessage
   | PingMessage;
 
-export interface PlayerSnapshot {
+export interface PlayerSnapshot extends ToolPose {
+  jumpTime?: number;
+  reloadTime?: number;
   id: string;
   name: string;
   position: [number, number, number];
@@ -130,6 +137,7 @@ export interface PlayerSnapshot {
 }
 
 export interface BotSnapshot {
+  reloadTime?: number;
   id: string;
   position: [number, number, number];
   yaw: number;
