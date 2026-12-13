@@ -45,19 +45,27 @@ export function createOperatorAppearance(color: number, accent: number) {
   ], material);
 
   const sleeve = makePaintedMesh([
-    [new THREE.CylinderGeometry(0.125, 0.09, 0.67, 6).translate(0, -0.33, 0), jacket],
-    [new THREE.BoxGeometry(0.19, 0.24, 0.17).translate(0, -0.74, 0.02), harness]
+    [new THREE.CylinderGeometry(0.127, 0.10, 0.43, 7).translate(0, -0.19, 0), jacket],
+    [new THREE.CylinderGeometry(0.13, 0.12, 0.052, 7).translate(0, -0.12, 0), marker]
+  ], material);
+  const forearm = makePaintedMesh([
+    [new THREE.CylinderGeometry(0.106, 0.078, 0.38, 7).translate(0, -0.17, 0), jacket],
+    [new THREE.BoxGeometry(0.174, 0.20, 0.18).translate(0, -0.39, 0), harness]
+  ], material);
+  const thigh = makePaintedMesh([
+    [new THREE.CylinderGeometry(0.146, 0.112, 0.43, 7).translate(0, -0.18, 0), trousers]
   ], material);
   const boot = makePaintedMesh([
-    [new THREE.CylinderGeometry(0.138, 0.095, 0.78, 6).translate(0, -0.36, 0), trousers],
-    [new THREE.BoxGeometry(0.205, 0.24, 0.29).translate(0, -0.79, 0.05), harness]
+    [new THREE.CylinderGeometry(0.116, 0.09, 0.31, 7).translate(0, -0.14, 0), trousers],
+    [new THREE.BoxGeometry(0.205, 0.19, 0.31).translate(0, -0.30, 0.055), harness],
+    [new THREE.BoxGeometry(0.20, 0.15, 0.08).translate(0, -0.02, 0.095), canvas]
   ], material);
 
   // Torso and helmet hang from the original animated hit targets.
   // The raycaster can skip these purely visual meshes.
   torso.raycast = () => {};
   helmet.raycast = () => {};
-  return { torso, helmet, sleeve, boot };
+  return { torso, helmet, sleeve, forearm, thigh, boot };
 }
 
 function canopyPoint(u: number, v: number, target: THREE.Vector3): THREE.Vector3 {

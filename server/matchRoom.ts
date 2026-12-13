@@ -1,5 +1,7 @@
+import { PLAYER_SPAWN_PROTECTION_SECONDS } from '../src/games/fortliteRuntime/constants.ts';
 import type {
   ClientMessage,
+  PlayerInputMessage,
   ServerMessage,
   LobbyPlayer,
   PlayerSnapshot,
@@ -278,6 +280,10 @@ export class MatchRoom {
         if (this.state === 'in_game') {
           const actor = this.actors.get(client.id);
           if (actor && actor.alive && msg.slotIndex >= 0 && msg.slotIndex < actor.inventory.weapons.length) {
+            if (actor.inventory.activeWeaponIndex !== msg.slotIndex) {
+              actor.reloadTimer = 0;
+              actor.reloadWeaponId = null;
+            }
             actor.inventory.activeWeaponIndex = msg.slotIndex;
             actor.inventory.mode = 'weapon';
           }
@@ -524,6 +530,8 @@ export class MatchRoom {
         continue;
       }
       actor.survivalTime += dt;
+      actor.spawnTimer = Math.max(0, actor.spawnTimer - dt);
+      if (actor.jumpTime) actor.jumpTime = Math.max(0, actor.jumpTime - dt / 0.73);
       actor.fireCooldown = Math.max(0, actor.fireCooldown - dt);
 
       // Handle reload timer
@@ -544,6 +552,7 @@ export class MatchRoom {
         if (actor.position[1] <= 0) {
           actor.position[1] = 0;
           actor.spawnState = 'grounded';
+          if (!actor.isBot) actor.spawnTimer = PLAYER_SPAWN_PROTECTION_SECONDS;
         }
       }
 
@@ -573,7 +582,7 @@ export class MatchRoom {
     this.checkMatchEnd();
   }
 
-  private handlePlayerInput(client: ServerClient, msg: { move: { x: number; z: number }; yaw: number; pitch: number; sprint: boolean }): void {
+  private handlePlayerInput(client: ServerClient, msg: PlayerInputMessage): void {
     const actor = this.actors.get(client.id);
     if (!actor || !actor.alive || actor.spawnState !== 'grounded') {
       return;
@@ -581,6 +590,12 @@ export class MatchRoom {
 
     actor.yaw = msg.yaw;
     actor.pitch = msg.pitch;
+    actor.aiming = msg.ads === true;
+    if (msg.jump && !actor.jumpTime) actor.jumpTime = 1;
+    // Cosmetic state only. Inputs never set the authoritative reload clock.
+    actor.pose = msg.pose === 'build' || msg.pose === 'harvest' ? msg.pose : 'weapon';
+    actor.actionTime = typeof msg.actionTime === 'number' && Number.isFinite(msg.actionTime)
+      ? Math.max(0, Math.min(1, msg.actionTime)) : 0;
 
     // Movement speed validation
     const maxSpeed = msg.sprint ? 9.2 : 6.2;
@@ -978,7 +993,8 @@ export class MatchRoom {
 
     for (const other of this.actors.values()) {
       const client = other.isBot ? null : this.clients.get(other.id);
-      if (!other.alive || other.id === actor.id || (client && client.ws === null)) {
+      if (!other.alive || other.id === actor.id || other.spawnState !== 'grounded' ||
+          other.spawnTimer > 0 || (client && client.ws === null)) {
         continue;
       }
       const dx = other.position[0] - actor.position[0];
@@ -1048,6 +1064,7 @@ export class MatchRoom {
           maxHealth: actor.maxHealth,
           alive: actor.alive,
           spawnState: actor.spawnState,
+          reloadTime: actor.reloadTimer || undefined,
           currentWeaponId: actor.inventory.weapons[actor.inventory.activeWeaponIndex]?.definitionId ?? null
         });
       } else {
@@ -1067,7 +1084,11 @@ export class MatchRoom {
           materials: { ...actor.inventory.materials },
           ammo: { ...actor.inventory.ammo },
           isReloading: actor.reloadTimer > 0,
-          isAiming: false,
+          reloadTime: actor.reloadTimer || undefined,
+          jumpTime: actor.jumpTime || undefined,
+          pose: actor.pose,
+          actionTime: actor.actionTime || undefined,
+          isAiming: actor.aiming ?? false,
           isGrounded: actor.spawnState === 'grounded',
           eliminationCount: actor.eliminations
         });

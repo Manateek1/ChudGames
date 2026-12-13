@@ -324,6 +324,43 @@ describe('FortLite Multiplayer Server Suite', () => {
       expect(damageEvents[0].attackerId).toBe(hostId);
     });
 
+    it('gives human players time to land before bots can target them', () => {
+      const player = room.getActor(hostId)!;
+      player.spawnState = 'gliding';
+      player.position[1] = 0.1;
+      room.step();
+      expect(player.spawnState).toBe('grounded');
+      expect(player.spawnTimer).toBeGreaterThan(0);
+      for (let i = 0; i < 20; i++) room.step();
+      expect(player.health).toBe(100);
+    });
+
+    it('sends timed poses to the other player and clears them when the action ends', () => {
+      const actor = room.getActor(hostId)!;
+      const snapshot = () => {
+        for (let i = 0; i < SNAPSHOT_TICK_INTERVAL; i++) room.step();
+        const frames = wsGuest.getMessagesOfType<WorldSnapshotMessage>('world_snapshot');
+        return frames.at(-1)!.players.find(player => player.id === hostId)!;
+      };
+      const input = { type: 'player_input', seq: 1, move: { x: 0, z: 0 }, yaw: 0, pitch: 0, sprint: false };
+      room.handleMessage(wsHost, JSON.stringify({ ...input, jump: true, ads: false, pose: 'harvest', actionTime: 0.4 }));
+      const swing = snapshot();
+      expect(swing.pose).toBe('harvest');
+      expect(swing.actionTime).toBe(0.4);
+      expect(swing.jumpTime).toBeGreaterThan(0);
+      room.handleMessage(wsHost, JSON.stringify({ ...input, seq: 2, jump: false, ads: true, pose: 'weapon' }));
+      actor.inventory.weapons[0].magAmmo -= 1;
+      room.handleMessage(wsHost, JSON.stringify({ type: 'reload' }));
+      const reload = snapshot();
+      expect(reload.isAiming).toBe(true);
+      expect(reload.reloadTime).toBeCloseTo(actor.reloadTimer);
+      expect(reload.actionTime).toBeUndefined();
+      room.handleMessage(wsHost, JSON.stringify({ type: 'switch_slot', slotIndex: 1 }));
+      expect(snapshot().reloadTime).toBeUndefined();
+      for (let i = 0; i < 20; i++) room.step();
+      expect(snapshot().jumpTime).toBeUndefined();
+    });
+
     it('enforces reload timing and replenishes ammo from reserve', () => {
       const shooter = room.getActor(hostId)!;
       shooter.inventory.weapons[0].magAmmo = 5;

@@ -1,3 +1,4 @@
+import type { ToolPose } from './protocol.ts';
 import type { BuildPieceType, MaterialType, AmmoType } from '../src/games/fortliteRuntime/types';
 import type { BotSkillProfile } from '../src/games/fortliteRuntime/bots';
 
@@ -31,7 +32,9 @@ export interface ServerInventory {
   mode: 'weapon' | 'build' | 'harvest';
 }
 
-export interface ServerActor {
+export interface ServerActor extends ToolPose {
+  aiming?: boolean;
+  jumpTime?: number;
   id: string;
   isBot: boolean;
   name: string;
