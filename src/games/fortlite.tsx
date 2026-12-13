@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { GameComponentProps } from "../types/arcade";
 import { FortLiteGame } from "./fortliteRuntime/game";
 import { FortLiteNetworkClient } from "./fortliteRuntime/multiplayer/client";
-import type { LobbyPlayer, MatchStartingMessage } from "./fortliteRuntime/multiplayer/protocol";
+import { isValidRoomCode, type LobbyPlayer, type MatchStartingMessage } from "./fortliteRuntime/multiplayer/protocol";
 import { MAX_MATCH_PARTICIPANTS } from "./fortliteRuntime/content";
 import "./fortlite.css";
 
@@ -44,35 +44,17 @@ export const FortLite = ({
   const fullscreenSupported = typeof document !== "undefined" && document.fullscreenEnabled;
 
   // Multiplayer lobby state
-  const [showLobbyModal, setShowLobbyModal] = useState(() => {
-    if (typeof window === "undefined") return false;
-    const urlParams = new URLSearchParams(window.location.search);
-    return Boolean(urlParams.get("room") || (window.location.hash && window.location.hash.length >= 7));
+  const [showLobbyModal, setShowLobbyModal] = useState(true);
+  const [joinCode, setJoinCode] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const code = new URLSearchParams(window.location.search).get("room")?.trim().toUpperCase();
+    return code && isValidRoomCode(code) ? code : "";
   });
-
-  const [activeTab, setActiveTab] = useState<LobbyTab>(() => {
-    if (typeof window === "undefined") return "create";
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get("room") || (window.location.hash && window.location.hash.length >= 7)) {
-      return "join";
-    }
-    return "create";
-  });
+  const [activeTab, setActiveTab] = useState<LobbyTab>(joinCode ? "join" : "create");
 
   const [playerName, setPlayerName] = useState(() => {
     if (typeof window === "undefined") return "Player";
     return readProfileText(SAVED_NAME_KEY) || `Operator_${Math.floor(100 + Math.random() * 900)}`;
-  });
-
-  const [joinCode, setJoinCode] = useState(() => {
-    if (typeof window === "undefined") return "";
-    const urlParams = new URLSearchParams(window.location.search);
-    const roomFromUrl = urlParams.get("room");
-    if (roomFromUrl) return roomFromUrl.toUpperCase();
-    if (window.location.hash && window.location.hash.length >= 7) {
-      return window.location.hash.slice(1, 7).toUpperCase();
-    }
-    return "";
   });
 
   const [lobbyState, setLobbyState] = useState<LobbyState>("menu");
@@ -333,21 +315,14 @@ export const FortLite = ({
         setShowLobbyModal(false);
       },
       onError: (_code, message) => {
+        handleLeaveLobby();
+        setShowLobbyModal(true);
         setErrorMessage(message);
-      },
-      onStatusChange: (status) => {
-        if (status === "disconnected" && lobbyState === "in_lobby") {
-          setErrorMessage("Disconnected from server.");
-        }
       },
     });
 
     clientRef.current = client;
     setHasConnectedClient(true);
-    if (client.playerId) {
-      setLocalPlayerId(client.playerId);
-    }
-    client.connect();
     return client;
   };
 
@@ -361,14 +336,13 @@ export const FortLite = ({
   const handleJoinRoom = (): void => {
     setErrorMessage(null);
     const code = joinCode.trim().toUpperCase();
-    if (code.length !== 6) {
-      setErrorMessage("Room code must be 6 characters.");
+    if (!isValidRoomCode(code)) {
+      setErrorMessage("Enter a valid 6-character room code.");
       return;
     }
 
     const client = initNetworkClient();
     client.joinRoom(code, playerName.trim() || "Player");
-    setCurrentRoomCode(code);
     setLobbyState("in_lobby");
   };
 
@@ -392,6 +366,8 @@ export const FortLite = ({
     setHasConnectedClient(false);
     setLocalPlayerId(null);
     setLobbyState("menu");
+    setMatchData(null);
+    setIsHost(false);
     setCurrentRoomCode(null);
     setLobbyPlayers([]);
     setLobbyCountdown(null);
@@ -431,10 +407,10 @@ export const FortLite = ({
         <button
           type="button"
           className="fortlite-top-btn"
-          onClick={() => setShowLobbyModal(true)}
+          onClick={() => lobbyState === "playing" ? handleCopyCode() : setShowLobbyModal(true)}
         >
           {hasConnectedClient && lobbyState === "playing"
-            ? `Room: ${currentRoomCode || "MP"}`
+            ? (copiedCode ? "Code copied" : `Room: ${currentRoomCode}`)
             : "Multiplayer Lobby"}
         </button>
       )}
@@ -455,7 +431,10 @@ export const FortLite = ({
                   fontSize: "20px",
                   lineHeight: "1",
                 }}
-                onClick={() => setShowLobbyModal(false)}
+                onClick={() => {
+                  handleLeaveLobby();
+                  setShowLobbyModal(false);
+                }}
                 title="Close"
               >
                 ✕
@@ -565,6 +544,7 @@ export const FortLite = ({
                     type="button"
                     className="fortlite-copy-btn"
                     onClick={handleCopyCode}
+                    disabled={!currentRoomCode}
                   >
                     {copiedCode ? "Copied to Clipboard!" : "Copy Code"}
                   </button>
@@ -626,6 +606,7 @@ export const FortLite = ({
                     type="button"
                     className="fortlite-action-btn"
                     onClick={handleToggleReady}
+                    disabled={!localPlayerId}
                   >
                     {isLocalReady ? "Cancel Ready" : "Ready Up"}
                   </button>

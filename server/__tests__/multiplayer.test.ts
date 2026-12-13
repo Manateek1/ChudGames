@@ -6,6 +6,7 @@ import {
   TICK_DELTA_SECONDS,
   TOTAL_MATCH_PARTICIPANTS
 } from '../matchRoom.ts';
+import { enterRoom } from '../handshake.ts';
 import { RoomManager } from '../roomManager.ts';
 import {
   generateRandomRoomCode,
@@ -49,6 +50,53 @@ class MockWebSocket {
 }
 
 describe('FortLite Multiplayer Server Suite', () => {
+  describe('room handshake', () => {
+    it('identifies both players before sending their roster and promotes the remaining guest', () => {
+      const rooms = new RoomManager();
+      try {
+        const host = new MockWebSocket();
+        const guest = new MockWebSocket();
+        const room = enterRoom(host, JSON.stringify({ type: 'create_room', playerName: 'Host' }), rooms)!;
+        const join = { type: 'join_room', playerName: 'Guest', roomCode: room.roomCode };
+        expect(enterRoom(guest, JSON.stringify(join), rooms)).toBe(room);
+        expect(JSON.parse(host.sentMessages[0])).toMatchObject({
+          type: 'room_created', roomCode: room.roomCode, isHost: true
+        });
+        const identity = JSON.parse(guest.sentMessages[0]);
+        expect(identity).toMatchObject({ type: 'room_joined', isHost: false });
+        expect(guest.getLastMessage<LobbyUpdateMessage>()?.players).toHaveLength(2);
+        room.handleDisconnect(host);
+        expect(guest.getLastMessage<LobbyUpdateMessage>()?.players).toMatchObject([
+          { id: identity.playerId, isHost: true }
+        ]);
+        room.forceStartMatch();
+        const late = new MockWebSocket();
+        expect(enterRoom(late, JSON.stringify(join), rooms)).toBeUndefined();
+        expect(late.getLastMessage()).toMatchObject({ code: 'MATCH_STARTED' });
+        room.handleDisconnect(guest);
+        const resume = new MockWebSocket();
+        enterRoom(resume, JSON.stringify({ ...join, reconnectToken: identity.reconnectToken }), rooms);
+        expect(JSON.parse(resume.sentMessages[0]).playerId).toBe(identity.playerId);
+        expect(resume.getLastMessage()).toMatchObject({ type: 'match_starting' });
+      } finally {
+        rooms.dispose();
+      }
+    });
+
+    it('rejects missing rooms without creating a new one', () => {
+      const rooms = new RoomManager();
+      try {
+        const socket = new MockWebSocket();
+        const msg = { type: 'join_room', playerName: 'Guest', roomCode: 'ABCDEF' };
+        expect(enterRoom(socket, JSON.stringify(msg), rooms)).toBeUndefined();
+        expect(socket.getLastMessage()).toMatchObject({ code: 'ROOM_NOT_FOUND' });
+        expect(rooms.roomCount).toBe(0);
+      } finally {
+        rooms.dispose();
+      }
+    });
+  });
+
   describe('Room Code Generation & Validation', () => {
     it('generates 6-character uppercase codes using valid charset', () => {
       for (let i = 0; i < 50; i += 1) {

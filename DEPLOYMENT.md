@@ -10,6 +10,22 @@ After verifying that Supabase returns to ChudGames, set `VITE_SUPABASE_AUTH_ENAB
 
 ---
 
+## Live FortLite rooms
+
+[ChudGames](https://chudgames.vercel.app/#/games/fortlite/play) uses
+`wss://chudgames-fortlite.dillonnagar.workers.dev`. Check [server health](https://chudgames-fortlite.dillonnagar.workers.dev/health)
+and verify two browser sessions can create, join, ready up and start a match.
+The host connects at the root. Guests and reconnects use `/?room=ABCDEF` with the actual six-character code.
+The Worker routes each code to a separate Durable Object before the shared room handshake.
+Only the production site and local browser origins are allowed.
+
+To update the server, run `npm ci` at the repository root, then in `server/cloudflare` run
+`npm ci`, `npx tsc -p .`, `npm run deploy -- --dry-run` and `npm run deploy` with the Cloudflare account
+for the dillonnagar subdomain. Use `npm run dev` there for local Worker testing.
+Deploy the Worker separately from the Vercel frontend when shared server code changes.
+Rooms are kept in memory and expire after one hour or 45 seconds without players.
+Deployments can interrupt active matches. The Node server below remains available for local or self-hosted use.
+
 ## 1. Architecture Overview
 
 FortLite uses a split deployment architecture:
@@ -19,7 +35,7 @@ FortLite uses a split deployment architecture:
 ```
  ┌─────────────────────────────────────────────────────────────┐
  │                       Browser Clients                       │
- │  (Chrome, Edge, Safari, Firefox via https://chudgames.com)   │
+ │  (Chrome, Edge, Safari, Firefox via https://chudgames.vercel.app)   │
  └──────────────────────────────┬──────────────────────────────┘
                                 │
                  WebSocket Connection (wss://...)
@@ -91,7 +107,7 @@ CMD ["tsx", "server/index.ts"]
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `VITE_FORTLITE_SERVER_URL` | Auto-detected | The WebSocket URL of the backend (e.g., `wss://fortlite-server.fly.dev` or `ws://localhost:8080`). When left empty, client defaults to current host with `ws://` or `wss://`. |
+| `VITE_FORTLITE_SERVER_URL` | Auto-detected | The WebSocket URL of the backend (e.g., `wss://fortlite-server.fly.dev` or `ws://localhost:8080`). When empty, the production site uses the Cloudflare Worker, localhost uses port 8080 and other hosts use the same origin. |
 
 ---
 
