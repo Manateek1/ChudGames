@@ -31,10 +31,7 @@ body:has(.pirates) {
   border: none;
   border-radius: 0;
   touch-action: none;
-  cursor: grab;
-}
-.pirates canvas:active {
-  cursor: grabbing;
+  cursor: none;
 }
 .pirates button {
   display: inline-flex;
@@ -444,9 +441,8 @@ body:has(.pirates) {
 }
 .ps-threat {
   position: absolute;
-  top: 34%;
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(var(--edge) + 80px);
+  left: var(--edge);
   background: #081922bd;
   border-radius: 7px;
   padding: 6px 11px;
@@ -468,9 +464,11 @@ body:has(.pirates) {
 .ps-reticle {
   position: absolute;
   left: 50%;
-  top: 50%;
+  width: 32px;
+  height: 32px;
   transform: translate(-50%, -50%);
-  filter: drop-shadow(0 1px 3px #111);
+  pointer-events: none;
+  filter: drop-shadow(0 0 1px #051a22) drop-shadow(0 1px 2px #051a22bb);
 }
 .pirates kbd {
   font-weight: 700;
@@ -795,8 +793,12 @@ body:has(.pirates) {
   .ps-compass strong {
     font-size: 11px;
   }
+  .ps-threat {
+    top: 52%;
+    font-size: 11px;
+  }
   .ps-notice {
-    top: 155px;
+    top: 62%;
     max-width: 86%;
     padding: 6px 10px;
   }
@@ -891,11 +893,11 @@ body:has(.pirates) {
     padding: 10px 16px;
   }
   .ps-threat {
-    top: 37%;
+    top: 44%;
     font-size: 11px;
   }
   .ps-notice {
-    top: 80px;
+    top: 60%;
     max-width: 57%;
     min-height: 25px;
   }

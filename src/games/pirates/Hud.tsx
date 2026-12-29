@@ -11,6 +11,7 @@ import {
   Compass,
   ShieldCheck,
 } from "@phosphor-icons/react";
+import { sightHeight } from "./aim";
 import { MapView } from "./Chart";
 import { bearing, distance, wrap, clamp, ships, deckDistance } from "./world";
 import { earned, maxHP, maxHull, points } from "./empire";
@@ -108,7 +109,25 @@ export function Hud({ game, showFps }: { game: Session; showFps: boolean }) {
               )}
             </div>
           )}
-          {s.time - v.lastShot < 0.62 && <Crosshair className="ps-reticle" size={26} />}
+          {!v.friendly && !v.climb && p.mode !== "swim" && (
+            <svg
+              className="ps-reticle"
+              viewBox="0 0 32 32"
+              style={{ top: sightHeight(p.mode) * 100 + "%" }}
+              aria-hidden="true"
+            >
+              <circle cx="16" cy="16" r="1.9" fill="white" />
+              <path
+                d="M16 3v6 M16 23v6 M3 16h6 M23 16h6"
+                stroke="white"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+              {s.time - v.lastStrike < 0.19 && (
+                <path d="M6 6l5 5 M21 21l5 5 M6 26l5-5 M21 11l5-5" stroke="#ffca50" strokeWidth="2.6" />
+              )}
+            </svg>
+          )}
           <div className="ps-vitals">
             <button aria-label="Navigation map" onClick={() => game.show("Chart")}>
               <MapView game={game} mini />

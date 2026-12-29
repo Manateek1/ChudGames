@@ -40,7 +40,7 @@ Mulberry Pond is an overhead carp-farming tycoon. Pond school teaches six action
 
 Start from the library or the northeast island gate. Take the wheel in Mogadishu and follow the gold marker to a freighter. Fight its crew, board and carry a crate back to Ayaan at the harbor market. Bank loose coins or store cargo at the safehouse. The boatyard sells refits, deckhands and boats with captains. Assigned missions finish once while away. Calling for backup forfeits an unfinished payout.
 
-Use WASD to move, drag to look, Shift to sprint, Space to jump, F to fire and R to repair. Press the key shown beside an action to interact. Open the chart with M, the captain menu with Tab and the guide with H. Escape pauses the voyage. Touch controls are available on mobile.
+Use WASD to move, Shift to sprint, Space to jump and R to repair. Move the mouse to aim and hold left click or F to fire. A gold hit marker confirms a hit. Press the key shown beside an action to interact. Open the chart with M, the captain menu with Tab and the guide with H. Escape pauses the voyage and releases the cursor. Touch controls are available on mobile.
 
 Guest saves stay in this browser. Signed-in players use the shared ChudGames sync service. From the launcher, open Cloud saves and choose View pirate saves to import a later guest save or restore a conflicting empire. Each choice loads a complete snapshot. Graphics quality stays local to the browser. The game requires WebGL 2 and a connection for initial loading.
 

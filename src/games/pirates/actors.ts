@@ -185,11 +185,12 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
     helm: boolean,
     swim: boolean,
     climb: boolean,
+    elevation = 0,
   ) => {
     gun.visible = aim;
     const swing = Math.sin(phase) * move;
     root.rotation.x = swim ? -1.14 : 0;
-    torso.rotation.y = 0.12 * swing;
+    torso.rotation.y = (aim ? 0.025 : 0.12) * swing;
     torso.position.y = 0.022 * Math.abs(swing);
     for (let j = 0; j < 2; j++) {
       const sign = j === 0 ? -1 : 1;
@@ -200,7 +201,7 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
         : climb
           ? 2.39 + sign * 0.5 * swing
           : aim
-            ? 1.51
+            ? 1.51 + elevation
             : helm
               ? 1.02
               : -sign * swing * 0.59 + 0.065;
