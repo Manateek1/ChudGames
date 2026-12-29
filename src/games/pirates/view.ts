@@ -1,0 +1,384 @@
+import * as T from "three";
+import { actor } from "./actors";
+import { materials, Model, crate, disposeGeometry } from "./geometry";
+import { harbor } from "./harbor";
+import { ocean } from "./ocean";
+import { speedboat, freighter, helicopter, sedan } from "./transport";
+import { Fidelity } from "./quality";
+import { deckHeight, type Voyage, type Event } from "./simulation";
+import { clamp, locations, distance, solid, ships, local, along, type Pose } from "./world";
+import type { Quality } from "./empire";
+
+export function createView(
+  canvas: HTMLCanvasElement,
+  v: Voyage,
+  q: Quality,
+  touch: boolean,
+  reduced: boolean,
+) {
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: !touch,
+    alpha: false,
+    powerPreference: "high-performance",
+  });
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(54, 1, 0.055, 355);
+  const quality = new Fidelity(q, touch),
+    s = v.s;
+  const source = materials(),
+    { paint } = source;
+  const sky = new T.TextureLoader().load("/pirates/sky.webp", (map: T.Texture) => {
+    // Blend the panorama's right margin into the first column before wrapping.
+    const img = map.image as HTMLImageElement;
+    const strip = document.createElement("canvas");
+    strip.width = img.width;
+    strip.height = img.height;
+    const ctx = strip.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    const seam = 72;
+    for (let x = 0; x < seam; x++) {
+      ctx.globalAlpha = (x + 1) / seam;
+      ctx.drawImage(img, seam - 1 - x, 0, 1, img.height, img.width - seam + x, 0, 1, img.height);
+    }
+    map.image = strip;
+    map.needsUpdate = true;
+  });
+  sky.colorSpace = T.SRGBColorSpace;
+  const dome = new T.Mesh(
+    new T.SphereGeometry(308, 40, 24),
+    new T.MeshBasicMaterial({ map: sky, side: T.BackSide, depthWrite: false, fog: false }),
+  );
+  dome.scale.x = -1;
+  dome.rotation.y = 2.44;
+  dome.renderOrder = 1000;
+  scene.add(dome);
+  scene.background = new T.Color(0x9bcee9);
+  const fog = new T.FogExp2(0xb4d6ec, 0.006);
+  scene.fog = fog;
+  const sun = new T.DirectionalLight(0xffebce, 2.62);
+  sun.shadow.normalBias = 0.032;
+  sun.shadow.bias = -0.00024;
+  Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 118 });
+  sun.shadow.camera.updateProjectionMatrix();
+  renderer.shadowMap.type = T.PCFShadowMap;
+  scene.add(new T.HemisphereLight(0xfffbf4, 0xbac8dd, 1.56), sun, sun.target);
+  const water = ocean(sky);
+  scene.add(water.mesh);
+  const districts = harbor(scene, paint);
+  const boat = speedboat(paint),
+    fly = helicopter(paint);
+  const cars = s.cars.map((_, i) => sedan(paint, i));
+  scene.add(boat, fly.root, ...cars);
+  const makeCrate = () => {
+    const m = new Model();
+    crate(m, 0, 0, 0);
+    return m.finish(paint);
+  };
+  const cargo = makeCrate();
+  const load = Array.from({ length: 12 }, (_, i) => {
+    const box = cargo.clone();
+    box.position.set(
+      (i % 2 ? 1 : -1) * 1.15,
+      0.05 + Math.floor(i / 4) * 0.66,
+      1.13 + Math.floor((i % 4) / 2) * 0.73,
+    );
+    boat.add(box);
+    return box;
+  });
+  const sailors = Array.from({ length: 4 }, (_, i) => actor(paint, i, false, i).root);
+  const crew = sailors.map((man, i) => {
+    const hand = man.clone();
+    hand.position.set(i % 2 ? 1.24 : -1.24, 0, i < 2 ? 1.3 : 3.17);
+    boat.add(hand);
+    return hand;
+  });
+  const escort = speedboat(paint, true);
+  const escorts = Array.from({ length: 8 }, (_, i) => {
+    const g = escort.clone(),
+      man = sailors[i % 4].clone();
+    man.position.set(-0.64, 0, -0.3);
+    g.add(man);
+    scene.add(g);
+    return g;
+  });
+  const vessels = ships.map((d, i) => {
+    const root = freighter(paint, i);
+    const boxes = Array.from({ length: d.loot }, (_, j) => {
+      const box = cargo.clone();
+      box.position.set((j % 2 ? 1 : -1) * d.w * 0.27, 0.05, Math.floor(j / 2) * 0.85 - 0.5);
+      root.add(box);
+      return box;
+    });
+    const guards = Array.from({ length: d.guards }, (_, j) => {
+      const person = sailors[(j + i + 2) % 4].clone();
+      person.position.set((j % 2 ? 1 : -1) * d.w * 0.36, 0.04, j < 2 ? -2 : 2.7);
+      root.add(person);
+      return person;
+    });
+    scene.add(root);
+    return { root, guards, boxes };
+  });
+  for (let i = 1; i < 6; i++) {
+    const vendor = sailors[i % 4].clone(),
+      l = locations[i];
+    vendor.position.set(l.x - 1.94, 1, l.z);
+    vendor.rotation.y = -Math.PI / 2;
+    scene.add(vendor);
+  }
+  const shadeCanvas = document.createElement("canvas");
+  shadeCanvas.width = shadeCanvas.height = 64;
+  const ctx = shadeCanvas.getContext("2d")!;
+  const tint = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  tint.addColorStop(0, "#150e08bd");
+  tint.addColorStop(0.49, "#150e0877");
+  tint.addColorStop(1, "#150e0800");
+  ctx.fillStyle = tint;
+  ctx.fillRect(0, 0, 64, 64);
+  const shadeMap = new T.CanvasTexture(shadeCanvas);
+  const shade = new T.MeshBasicMaterial({ map: shadeMap, transparent: true, depthWrite: false });
+  const shadow = new T.Mesh(new T.PlaneGeometry(0.97, 0.75), shade);
+  shadow.rotation.x = -Math.PI / 2;
+  scene.add(shadow);
+  const enemies = s.enemies.map((e, i) => {
+    const man = actor(paint, e.kind === "police" ? 3 : 2, false, i);
+    scene.add(man.root);
+    return man;
+  });
+  let outfit = s.outfit;
+  let hero = actor(paint, outfit, true);
+  scene.add(hero.root, cargo);
+  const laser = new T.BoxGeometry(0.029, 0.029, 1);
+  const red = new T.MeshBasicMaterial({ color: 0xff6134 }),
+    gold = new T.MeshBasicMaterial({ color: 0xffef9d });
+  const flashes = Array.from({ length: 10 }, () => {
+    const obj = new T.Mesh(laser, gold);
+    obj.visible = false;
+    scene.add(obj);
+    return { obj, until: 0 };
+  });
+  let sequence = 0;
+  function trace(event: Event) {
+    if (!event.from || !event.to) return;
+    const slot = flashes[sequence++ % flashes.length],
+      beam = slot.obj;
+    const { from: a, to: b } = event;
+    const hit = event.kind === "impact",
+      height = s.player.y + 1.38;
+    beam.position.set((a.x + b.x) / 2, (height + 2.57) / 2, (a.z + b.z) / 2);
+    beam.lookAt(b.x, hit ? height : 2.57, b.z);
+    beam.scale.z = distance(a, b);
+    beam.material = hit ? red : gold;
+    slot.until = s.time + 0.087;
+  }
+  let tier = -1,
+    width = 0,
+    height = 0,
+    boom = 3.8,
+    phase = 0;
+  function resize() {
+    width = Math.max(1, canvas.clientWidth);
+    height = Math.max(1, canvas.clientHeight);
+    tier = quality.tier;
+    const budget = [850000, 1450000, 2500000, 4200000][tier];
+    const scale = Math.min(
+      window.devicePixelRatio,
+      [0.83, 1, 1.45, 2][tier],
+      Math.sqrt(budget / (width * height)),
+    );
+    renderer.setDrawingBufferSize(width, height, scale);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    const size = [512, 768, 1024, 2048][tier];
+    if (sun.shadow.mapSize.width !== size) {
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapSize.set(size, size);
+    }
+    renderer.shadowMap.enabled = tier > 0;
+    sun.castShadow = tier > 0;
+    fog.density = [0.009, 0.0066, 0.0054, 0.0044][tier];
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+  resize();
+  // Warm the tracer and crew materials before the first encounter.
+  renderer.compile(scene, camera);
+  const place = (g: T.Object3D, p: Pose, y: number) => {
+    g.position.set(p.x, y, p.z);
+    g.rotation.y = -p.yaw;
+  };
+  const eye = new T.Vector3(),
+    aim = new T.Vector3();
+  function frame(dt: number, movement: number, firing: boolean) {
+    if (tier !== quality.tier) resize();
+    const t = s.time,
+      p = s.player,
+      b = s.boat,
+      driving = p.mode === "car",
+      air = p.mode === "air",
+      helm = p.mode === "helm",
+      swim = p.mode === "swim";
+    const speed = helm ? Math.abs(b.speed) : driving ? Math.abs(s.cars[p.car].speed) : air ? 20 : 0;
+    if (s.outfit !== outfit) {
+      scene.remove(hero.root);
+      disposeGeometry(hero.root);
+      outfit = s.outfit;
+      hero = actor(paint, outfit, true);
+      scene.add(hero.root);
+    }
+    if (!v.panel) phase += dt * movement * 10;
+    const aiming = !helm && !swim && (firing || t - v.lastShot < 0.58);
+    hero.root.visible = !(driving || air);
+    shadow.visible = hero.root.visible && !swim && !v.climb && !v.jumpSpeed;
+    shadow.position.set(p.x, p.y + 0.058, p.z);
+    place(hero.root, p, swim ? p.y + 0.73 : p.y);
+    hero.animate(phase, movement, aiming, helm, swim, !!v.climb);
+    cargo.visible = p.cargo.length > 0 && hero.root.visible && !aiming && !helm;
+    if (cargo.visible) {
+      const pos = along(p, p.yaw, -0.29);
+      cargo.position.set(pos.x, p.y + 0.79, pos.z);
+      cargo.rotation.y = -p.yaw;
+      cargo.scale.setScalar(0.66);
+    }
+    place(boat, b, deckHeight(b, -1, t));
+    boat.rotation.x = reduced ? 0 : Math.sin(t * 1.75) * 0.012 + Math.abs(b.speed) * 0.0025;
+    crew.forEach((g, i) => {
+      g.visible = i < s.team;
+    });
+    load.forEach((g, i) => {
+      g.visible = i < b.cargo.length;
+    });
+    for (let i = 0; i < escorts.length; i++) {
+      const pos = v.escorts[i],
+        g = escorts[i];
+      g.visible = pos.active && distance(pos, p) < 120;
+      if (g.visible) place(g, pos, deckHeight(pos, -1, t));
+    }
+    for (let i = 0; i < vessels.length; i++) {
+      const ship = vessels[i],
+        a = s.ships[i];
+      ship.root.visible = !a.respawn;
+      place(ship.root, a, deckHeight(a, i, t));
+      const near = distance(a, p) < 58;
+      for (let j = 0; j < ship.guards.length; j++) {
+        const g = ship.guards[j];
+        g.visible = j < a.guards && near;
+        if (g.visible) g.rotation.y = a.yaw + Math.atan2(a.x - p.x, a.z - p.z);
+      }
+      for (let j = 0; j < ship.boxes.length; j++) ship.boxes[j].visible = j < a.loot && near;
+    }
+    for (let i = 0; i < cars.length; i++) {
+      const c = s.cars[i],
+        g = cars[i];
+      g.visible = c.hp > 0 && distance(c, p) < 117;
+      place(g, c, 1);
+    }
+    for (let i = 0; i < enemies.length; i++) {
+      const man = enemies[i],
+        e = s.enemies[i];
+      man.root.visible = e.hp > 0 && distance(e, p) < 60;
+      if (man.root.visible) {
+        place(man.root, e, 1);
+        man.animate(t * (e.wake ? 9 : 5) + i, e.wake ? 1 : 0.45, e.wake > 0, false, false, false);
+      }
+    }
+    place(fly.root, s.air, air ? p.y : 1);
+    fly.rotor.rotation.y = air ? t * 33 : 0.29;
+    for (const f of flashes) f.obj.visible = f.until > t;
+    for (const g of districts) g.visible = distance(p, g.userData.center) < [108, 145, 184, 258][tier];
+    const yaw = v.heading,
+      sn = Math.sin(yaw),
+      cs = Math.cos(yaw);
+    const wide = width > height,
+      ride = helm || air || driving;
+    const shoulder = ride ? 0 : Math.min(wide ? 1.08 : 0.34, (width / height) * 0.64);
+    const desired = air ? 15 : helm ? 11.6 : driving ? 7.6 : aiming ? 2.75 : swim ? 4.6 : 3.41;
+    const lookY = p.y + (ride ? 1.65 : swim ? 1.71 : 1.3);
+    const angle = clamp(v.pitch + (ride ? 0.171 : 0), -0.21, 1.1);
+    aim.set(p.x + cs * shoulder, lookY, p.z + sn * shoulder);
+    let len = desired;
+    if (!air)
+      for (let i = 0.38; i <= desired; i += 0.25) {
+        const point = { x: aim.x - sn * i, z: aim.z + cs * i };
+        const parked =
+          !driving &&
+          s.cars.some(
+            (car) => car.hp > 0 && distance(car, point) < 2.2 && Math.abs(local(car, point).x) < 1.14,
+          );
+        if (
+          parked ||
+          solid(point, 0.21) ||
+          s.ships.some((a, j) => {
+            if (a.respawn || distance(a, point) > 21) return false;
+            const l = local(a, point),
+              d = ships[j];
+            const cabin = l.z > d.d * 0.15 && l.z < d.d * 0.42 && Math.abs(l.x) < d.w * 0.43;
+            const stacks =
+              d.type !== "yacht" &&
+              l.z < -d.d * 0.088 &&
+              l.z > -d.d * 0.344 &&
+              Math.abs(l.x) < d.w * 0.378 &&
+              Math.abs(l.x) > d.w * 0.08;
+            return (
+              cabin ||
+              stacks ||
+              ((swim || p.deck === -1) &&
+                Math.abs(l.x) < d.w / 2 + 0.22 &&
+                Math.abs(l.z) < d.d / 2 &&
+                aim.y + Math.tan(angle) * i < d.h + 0.42)
+            );
+          })
+        ) {
+          len = Math.max(0.42, i - 0.26);
+          break;
+        }
+      }
+    if (!driving && len < 1.4 && s.cars.some((c) => distance(c, p) < 4)) {
+      len = Math.min(2.3, desired);
+      aim.y += 0.23;
+    }
+    boom = Math.min(len, boom + (len - boom) * (1 - Math.exp(-dt * 8)));
+    const offset = shoulder * (1 - clamp(boom / 2, 0, 1));
+    aim.x -= cs * offset;
+    aim.z -= sn * offset;
+    eye.set(
+      aim.x - sn * boom,
+      Math.max(len < 2.5 && !swim ? aim.y + 0.85 : 0.36, aim.y + Math.tan(angle) * boom),
+      aim.z + cs * boom,
+    );
+    camera.position.copy(eye);
+    camera.lookAt(aim);
+    const fov = (wide ? 53 : 66) + (reduced ? 0 : speed * 0.47);
+    if (Math.abs(fov - camera.fov) > 0.05) {
+      camera.fov += (fov - camera.fov) * Math.min(1, dt * 6);
+      camera.updateProjectionMatrix();
+    }
+    dome.position.copy(eye);
+    sun.position.set(p.x + 33, 39, p.z + 15);
+    sun.target.position.set(p.x, 0, p.z);
+    water.update(t, b, eye, tier);
+    renderer.render(scene, camera);
+  }
+  return {
+    quality,
+    frame,
+    trace,
+    dispose() {
+      observer.disconnect();
+      sun.shadow.dispose();
+      disposeGeometry(scene);
+      for (const g of sailors) disposeGeometry(g);
+      disposeGeometry(escort);
+      sky.dispose();
+      dome.material.dispose();
+      water.mesh.material.dispose();
+      shade.dispose();
+      shadeMap.dispose();
+      source.dispose();
+      red.dispose();
+      gold.dispose();
+      renderer.dispose();
+    },
+  };
+}

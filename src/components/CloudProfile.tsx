@@ -3,8 +3,9 @@ import { CloudArrowUp, UserCircle, X } from "@phosphor-icons/react";
 import type { Session, User } from "@supabase/supabase-js";
 import App from "../App";
 import { cloudClient } from "../engine/cloud/client";
-import { createSaveSync, importGuestFlag, type PondBackup, type SyncStatus } from "../engine/cloud/sync";
-import { selectProfile } from "../engine/profileStorage";
+import { describeEmpire, PIRATES_KEY } from "../games/pirates/keys";
+import { readProfileText, selectProfile } from "../engine/profileStorage";
+import { createSaveSync, importGuestFlag, type SaveBackup, type SyncStatus } from "../engine/cloud/sync";
 import "./CloudProfile.css";
 
 const returnRouteKey = "chudgames.auth.return-route";
@@ -135,7 +136,8 @@ function AccountDialog({ user, status, authFailed, sync, close }: {
   const [importGuest, setImportGuest] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(authFailed ? "Google sign-in couldn’t finish. Please try again." : "");
-  const [backups, setBackups] = useState<PondBackup[] | null>(null);
+  const [game, setGame] = useState<"pond" | "pirates">("pond");
+  const [backups, setBackups] = useState<SaveBackup[] | null>(null);
 
   useEffect(() => {
     const element = dialog.current!;
@@ -177,11 +179,23 @@ function AccountDialog({ user, status, authFailed, sync, close }: {
     }
   }
 
-  async function showBackups() {
+  async function showBackups(which: "pond" | "pirates") {
+    setBusy(true);
+    setGame(which);
+    setBackups(null);
     try {
-      setBackups(await sync.current?.pondBackups() ?? []);
+      const versions = await sync.current?.backups(which) ?? [];
+      if (which === "pirates") {
+        const raw = localStorage.getItem(PIRATES_KEY);
+        if (raw && raw !== readProfileText(PIRATES_KEY) && describeEmpire(raw)) {
+          versions.unshift({raw, key:"guest", at:""});
+        }
+      }
+      setBackups(versions);
     } catch {
-      setError("Pond backups couldn’t load. Try again when connected.");
+      setError("Backups couldn’t load. Try again when connected.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -189,10 +203,10 @@ function AccountDialog({ user, status, authFailed, sync, close }: {
     setBusy(true);
     setError("");
     try {
-      await sync.current?.restorePond(raw);
+      await sync.current?.restoreBackup(raw, game);
       close();
     } catch {
-      setError("That pond backup couldn’t be restored. Try again when connected.");
+      setError("That backup couldn’t be restored. Try again when connected.");
     } finally {
       setBusy(false);
     }
@@ -209,9 +223,11 @@ function AccountDialog({ user, status, authFailed, sync, close }: {
             <button type="button" className="orange-button" onClick={() => sync.current?.retry()}>Sync now</button>
             <button type="button" disabled={busy} onClick={() => void signOut()}>Sign out</button>
           </div>
-          <button className="cloud-backups" type="button" onClick={() => void showBackups()}>View pond backups</button>
-          {backups?.length === 0 && <p>No alternate pond saves.</p>}
-          {backups?.map(({ raw, at, key }) => <button className="cloud-backups" key={key} type="button" disabled={busy} onClick={() => void restoreBackup(raw)}>Restore backup from {new Date(at).toLocaleString()}</button>)}
+          <button className="cloud-backups" type="button" disabled={busy} onClick={() => void showBackups("pond")}>View pond backups</button>
+          <button className="cloud-backups" type="button" disabled={busy} onClick={() => void showBackups("pirates")}>View pirate saves</button>
+          {backups && game === "pirates" && <p>Current · {describeEmpire(readProfileText(PIRATES_KEY) ?? "") || "No captain"}. Choosing a save backs up your current empire.</p>}
+          {backups?.length === 0 && <p>No alternate {game} saves.</p>}
+          {backups?.map(({ raw, at, key }) => <button className="cloud-backups" key={key} type="button" disabled={busy} onClick={() => void restoreBackup(raw)}>{game === "pond" ? "Restore backup from " + new Date(at).toLocaleString() : (key === "guest" ? "Import guest · " : "Restore · ") + describeEmpire(raw)}</button>)}
         </>
       : <>
           <p>Sign in to sync your game progress and worlds across devices. You can keep playing as a guest.</p>

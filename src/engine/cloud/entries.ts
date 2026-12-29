@@ -1,3 +1,4 @@
+import { PIRATES_KEY } from "../../games/pirates/keys";
 import { profileKey } from "../profileStorage";
 import { PROGRESS_KEY, SETTINGS_KEY } from "../storage";
 import { apexCourses } from "../../games/apex/courses";
@@ -10,7 +11,7 @@ import type { LocalWorldInfo } from "../../games/tideworld/session/types";
 
 const courseKeys = new Map<string, string>(apexCourses.map(({ version }) => [bestRunKey(version), version]));
 const textKeys = new Set([
-  PROGRESS_KEY, SETTINGS_KEY, POND_KEY, "apex:settings:2", "buildblox.controls.1",
+  PROGRESS_KEY, SETTINGS_KEY, POND_KEY, PIRATES_KEY, "apex:settings:2", "buildblox.controls.1",
   "fortlite_player_name", "fortlite_fullscreen_hint_hidden", "fortlite_guide_dismissed", ...courseKeys.keys(),
 ]);
 
