@@ -188,7 +188,9 @@ export function createView(
     const budget = [850000, 1450000, 2500000, 4200000][tier];
     const scale = Math.min(
       window.devicePixelRatio,
-      [0.83, 1, 1.45, 2][tier],
+      // Touch devices skip MSAA. Spend a little of small screens' spare
+      // pixel budget on edges, within the same absolute cost limit.
+      (touch ? [1, 1.25, 1.45, 2] : [0.83, 1, 1.45, 2])[tier],
       Math.sqrt(budget / (width * height)),
     );
     renderer.setDrawingBufferSize(width, height, scale);

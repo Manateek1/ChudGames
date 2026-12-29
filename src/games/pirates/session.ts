@@ -225,6 +225,7 @@ export class Session {
       lastSave = s.time,
       lastReport = 0,
       lastPanel = v.panel,
+      sampleFrom = 0,
       painted = false;
     const tick = 1 / 60;
     const loop = (ms: number) => {
@@ -234,7 +235,9 @@ export class Session {
       const pauseWorld = !!v.panel && v.panel !== "Merchant";
       if (!pauseWorld) {
         this.rate.next(ms);
-        view.quality.sample(elapsed);
+        // Shader compilation and texture uploads during launch are one-off costs.
+        if (!sampleFrom) sampleFrom = ms + 1000;
+        if (ms >= sampleFrom) view.quality.sample(elapsed);
       }
       const dt = Math.min(0.133, elapsed * 0.001);
       acc += dt;

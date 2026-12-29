@@ -34,7 +34,7 @@ export class Fidelity {
     if (!capped && average > (this.touch ? 36 : 21)) {
       this.tier = Math.max(0, this.tier - 1);
       this.recovery = 0;
-    } else if (average < (this.touch ? 26 : 17.7) || (capped && !this.touch)) {
+    } else if (average < (this.touch ? 26 : 17.7) || (capped && this.tier < (this.touch ? 1 : 2))) {
       if (++this.recovery >= 5) {
         // Keep the largest shadow atlas opt-in. Allocating it in the
         // middle of a fight stalls otherwise smooth browser frames.

@@ -20,6 +20,13 @@ describe("adaptive detail", () => {
     for (let i = 0; i < 300; i++) q.sample(i % 60 ? 1000 / 30 : 140);
     expect(q.tier).toBe(2);
   });
+  it("restores the touch preset at a stable 30 Hz without enabling the mirror", () => {
+    const q = new Fidelity("Auto", true);
+    for (let i = 0; i < 40; i++) q.sample(40);
+    expect(q.tier).toBe(0);
+    for (let i = 0; i < 600; i++) q.sample(1000 / 30);
+    expect(q.tier).toBe(1);
+  });
   it("reacts to halved throughput on a faster display", () => {
     const q = new Fidelity("Auto", false);
     for (let i = 0; i < 97; i++) q.sample(1000 / 60);
