@@ -41,7 +41,7 @@ export const GamePlayer = ({
   const [score, setScore] = useState(0);
   const [fps, setFps] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [tutorialOpen, setTutorialOpen] = useState(tutorialOpenByDefault && game.id !== "apex-run");
+  const [tutorialOpen, setTutorialOpen] = useState(tutorialOpenByDefault && game.id !== "apex-run" && game.id !== "pirates");
   const [finalResult, setFinalResult] = useState<GameResult | null>(null);
 
   useEffect(() => {
@@ -57,7 +57,7 @@ export const GamePlayer = ({
   }, [settings.sound, settings.music, audio]);
 
   useEffect(() => {
-    if (!settings.music || game.id === "apex-run" || game.id === "buildblox") {
+    if (!settings.music || game.id === "pirates" || game.id === "apex-run" || game.id === "buildblox") {
       audio.stopMusic();
       return;
     }
@@ -131,7 +131,7 @@ export const GamePlayer = ({
   }, []);
 
   useEffect(() => {
-    if (game.id === "apex-run" || tutorialOpen || finalResult) {
+    if (game.id === "apex-run" || game.id === "pirates" || tutorialOpen || finalResult) {
       return;
     }
 
@@ -173,6 +173,15 @@ export const GamePlayer = ({
   const isBuildBlox = game.id === "buildblox";
   const placementText = score > 0 ? `#${score}` : "--";
   const finalPlacement = finalResult?.stats?.placement ?? 0;
+
+  // A voyage persists across defeats and owns the fullscreen HUD and pause menu.
+  if (game.id === "pirates") {
+    return <Suspense fallback={<p role="status">Loading the harbor…</p>}>
+      <GameComponent key={componentKey} gameId={game.id} difficulty={difficulty} mode={mode} seed={seed}
+        settings={settings} paused={paused} input={input} audio={audio} onScore={setScore} onFps={setFps}
+        onPauseToggle={handlePauseToggle} onGameOver={onComplete} onQuit={onQuit} onSettingsChange={onSettingsChange} />
+    </Suspense>;
+  }
 
   // Apex owns its cinematic menu, pause and finish presentation. Keep the shared
   // progress callback, input lifetime and launcher navigation around that surface.

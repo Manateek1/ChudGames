@@ -1,12 +1,13 @@
 # ChudGames
 
-ChudGames is a React + Vite + TypeScript game launcher with 13 playable games including BuildBlox, FortLite, and Apex Run.
+ChudGames is a React + Vite + TypeScript game launcher with 14 playable games including BuildBlox, FortLite, and Apex Run.
 
 ## Included Games
 
 - Apex Run
 - BuildBlox
 - Mulberry Pond (3D idle farm tycoon)
+- Pirates of the Arabian Sea (3D solo adventure)
 - Neon Dodger
 - Asteroids Pulse
 - Brick Breaker Blitz
@@ -34,6 +35,14 @@ ChudGames is a React + Vite + TypeScript game launcher with 13 playable games in
 BuildBlox is a single-player voxel sandbox with Survival expeditions and a Building mode. Drive through its gate on the west side of the island, choose New world, and enter an optional unsigned 64-bit seed. The in-game handbook covers crafting, biomes, creatures and devices. Worlds autosave to IndexedDB on this browser. Saved worlds also opens older BuildBlox saves in their original ruleset.
 
 Mulberry Pond is an overhead carp-farming tycoon. Pond school teaches six actions on your own farm. Click a fish or building to inspect it and buy its next level on the map. Each stocking level adds one visible fish. The farmhouse, market, fishing jetty, and three village landmarks each have two additional upgrades that carry across seasons. Keep oxygen in the 72–104% range for full fish income. Mixing the surface, managing algae and dredging mud help prevent high and low oxygen crises. Stock four carp species, manage duck manure and nighttime oxygen, and turn silt into silk. Cast from the fishing jetty to record carp lengths, and fill village requests to open the lantern walk for dawn oxygen forecasts, the tea boat for full-crate freight, and the festival pavilion for record-catch prizes. Enter the harvest fair for a more profitable new season. Your browser saves the farm and credits up to four hours of income between visits.
+
+### Pirates of the Arabian Sea
+
+Start from the library or the northeast island gate. Take the wheel in Mogadishu and follow the gold marker to a freighter. Fight its crew, board and carry a crate back to Ayaan at the harbor market. Bank loose coins or store cargo at the safehouse. The boatyard sells refits, deckhands and boats with captains. Assigned missions finish once while away. Calling for backup forfeits an unfinished payout.
+
+Use WASD to move, drag to look, Shift to sprint, Space to jump, F to fire and R to repair. Press the key shown beside an action to interact. Open the chart with M, the captain menu with Tab and the guide with H. Escape pauses the voyage. Touch controls are available on mobile.
+
+Guest saves stay in this browser. Signed-in players use the shared ChudGames sync service. From the launcher, open Cloud saves and choose View pirate saves to import a later guest save or restore a conflicting empire. Each choice loads a complete snapshot. Graphics quality stays local to the browser. The game requires WebGL 2 and a connection for initial loading.
 
 ## How to Add a New Game
 

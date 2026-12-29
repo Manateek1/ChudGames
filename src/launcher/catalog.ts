@@ -1,6 +1,6 @@
 import type { GameDefinition } from "../types/arcade";
 
-export const featuredIds = ["apex-run", "fortlite", "buildblox", "mulberry-pond"];
+export const featuredIds = ["apex-run", "fortlite", "buildblox", "mulberry-pond", "pirates"];
 export const categories = ["All", "Racing", "Building", "Action", "Arcade", "Puzzle", "Tycoon"] as const;
 export type Category = typeof categories[number];
 export type SortOrder = "featured" | "title";
@@ -20,7 +20,7 @@ export function categoryFor(game: GameDefinition): Category {
   if (game.id === "apex-run") return "Racing";
   if (game.id === "buildblox") return "Building";
   if (game.genre === "puzzle") return "Puzzle";
-  if (game.id === "fortlite" || game.id === "void-survival") return "Action";
+  if (game.id === "fortlite" || game.id === "void-survival" || game.id === "pirates") return "Action";
   return "Arcade";
 }
 

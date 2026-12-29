@@ -7,21 +7,29 @@ import { createScenery, type Scenery } from "./islandScenery";
 function signTexture(title: string, accent: string) {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
-  canvas.height = 160;
+  const longTitle = title.length > 20;
+  canvas.height = longTitle ? 268 : 160;
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#19242d";
-  ctx.fillRect(0, 0, 1024, 160);
+  ctx.fillRect(0, 0, 1024, canvas.height);
   ctx.strokeStyle = "#ffe6b4";
   ctx.lineWidth = 5;
-  ctx.strokeRect(8, 8, 1008, 144);
+  ctx.strokeRect(8, 8, 1008, canvas.height - 16);
   ctx.fillStyle = accent;
-  ctx.fillRect(21, 19, 9, 122);
-  ctx.fillRect(994, 19, 9, 122);
+  ctx.fillRect(21, 19, 9, canvas.height - 38);
+  ctx.fillRect(994, 19, 9, canvas.height - 38);
   ctx.fillStyle = "#fff5dc";
   ctx.font = "italic 900 111px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(title.toUpperCase(), 512, 79, 920);
+  if (longTitle) {
+    const words = title.toUpperCase().split(" ");
+    const split = Math.ceil(words.length / 2);
+    ctx.fillText(words.slice(0, split).join(" "), 512, 78, 920);
+    ctx.fillText(words.slice(split).join(" "), 512, 188, 920);
+  } else {
+    ctx.fillText(title.toUpperCase(), 512, 79, 920);
+  }
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 4;
@@ -120,7 +128,7 @@ function addGate(scene: T.Scene, scenery: Scenery, gate: Gate) {
     }
   }
   const sign = new T.Mesh(
-    new T.PlaneGeometry(gate.title.length > 12 ? 12.25 : 9.85, 1.76),
+    new T.PlaneGeometry(gate.title.length > 12 ? 12.25 : 9.85, gate.title.length > 20 ? 2.94 : 1.76),
     new T.MeshBasicMaterial({ map: signTexture(gate.title, color) }),
   );
   sign.position.set(x, y + 4.62, z);

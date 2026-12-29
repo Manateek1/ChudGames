@@ -1,3 +1,4 @@
+import { PIRATES_KEY } from "../../games/pirates/keys";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SAVE_KEY as POND_KEY } from "../../games/pond/farm";
 import { profileKey, onProfileWrite, writeProfileText } from "../profileStorage";
@@ -12,7 +13,7 @@ export const importGuestFlag = "chudgames.import-device-saves";
 interface Revision { save_key: string; revision: string; digest: string; updated_at: string }
 interface Baseline { revision: string; digest: string; progress?: string }
 export type SyncStatus = "syncing" | "saved" | "offline" | "retry";
-export interface PondBackup { raw: string; at: string; key: string }
+export interface SaveBackup { raw: string; at: string; key: string }
 
 export function createSaveSync(
   client: SupabaseClient, userId: string,
@@ -85,6 +86,8 @@ export function createSaveSync(
     } else if (key.startsWith("legacy/")) {
       const mode = key.slice("legacy/".length).split(":")[0];
       copy = `legacy/${mode}:Recovered ${revision.slice(0, 8)}`;
+    } else if (key === PIRATES_KEY) {
+      copy = `backup/pirates/${revision}`;
     } else if (key === POND_KEY) {
       copy = `backup/pond/${revision}`;
     } else {
@@ -117,7 +120,7 @@ export function createSaveSync(
     let candidate = local ?? imported ?? null;
     if (local && imported && local !== imported) {
       if (key === PROGRESS_KEY || key.startsWith("apex:best:")) candidate = combineSave(key, imported, local);
-      else if (key.startsWith("world/") || key.startsWith("legacy/") || key === POND_KEY) {
+      else if (key.startsWith("world/") || key.startsWith("legacy/") || key === POND_KEY || key === PIRATES_KEY) {
         const fingerprint = await digest(imported);
         // Map the hash to a stable UUID shape for device imports as well as remote revisions.
         const label = fingerprint.slice(0, 32).replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
@@ -151,7 +154,7 @@ export function createSaveSync(
     if (row && row.revision !== baseline?.revision) {
       const remote = await fetchRaw(row);
       // Preserve each changed world when two devices save the same slot independently.
-      if (key.startsWith("world/") || key.startsWith("legacy/") || key === POND_KEY) {
+      if (key.startsWith("world/") || key.startsWith("legacy/") || key === POND_KEY || key === PIRATES_KEY) {
         await preserveConflict(key, remote, row.revision);
       } else if (guest && local === null && key !== PROGRESS_KEY && !key.startsWith("apex:best:")) {
         candidate = remote;
@@ -271,21 +274,24 @@ export function createSaveSync(
   return {
     sync,
     retry: () => { void sync(); },
-    async pondBackups(): Promise<PondBackup[]> {
+    async backups(game: "pond" | "pirates" = "pond"): Promise<SaveBackup[]> {
       const rows = [...(await list()).values()]
-        .filter((row) => row.save_key.startsWith("backup/pond/"))
+        .filter((row) => row.save_key.startsWith(`backup/${game}/`))
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
       return Promise.all(rows.map(async (row) => ({ raw: await fetchRaw(row), at: row.updated_at, key: row.save_key })));
     },
-    async restorePond(raw: string) {
+    async restoreBackup(raw: string, game: "pond" | "pirates" = "pond") {
+      const key = game === "pond" ? POND_KEY : PIRATES_KEY;
       if (!alive() || !options.canRestore()) return;
-      const previous = await entryFor(POND_KEY, userId)?.read();
+      const previous = await entryFor(key, userId)?.read();
       if (previous && previous !== raw) {
         const fingerprint = await digest(previous);
-        await preserveConflict(POND_KEY, previous, fingerprint);
+        await preserveConflict(key, previous, fingerprint);
       }
       if (!alive() || !options.canRestore()) return;
-      writeProfileText(POND_KEY, raw);
+      if (await entryFor(key, userId)?.read() !== previous) throw new Error("Save changed during restore");
+      if (!alive() || !options.canRestore()) return;
+      writeProfileText(key, raw);
       await sync();
     },
     stop() {

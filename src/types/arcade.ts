@@ -41,6 +41,8 @@ export interface GameComponentProps {
   onScore: (score: number) => void;
   onFps: (fps: number) => void;
   onPauseToggle: () => void;
+  onQuit?: () => void;
+  onSettingsChange?: (next: AppSettings) => void;
   onGameOver: (result: GameResult) => void;
 }
 

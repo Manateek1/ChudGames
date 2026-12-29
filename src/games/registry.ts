@@ -457,6 +457,26 @@ export const gameRegistry: GameDefinition[] = [
     thumbnail: "/pond/mulberry-pond.webp",
     component: lazy(() => import("./pond/MulberryPond")),
   },
+  {
+    id: "pirates",
+    title: "Pirates of the Arabian Sea",
+    islandGateDegrees: 75,
+    genre: "action",
+    shortDescription: "Take the wheel in Mogadishu and build a pirate fleet.",
+    description: "Explore Mogadishu on foot or by speedboat. Board rival ships, carry cargo to market and hire captains to command your fleet in a continuous solo adventure.",
+    controls: ["WASD to move or drive, Shift to sprint, Space to jump", "Drag to look, click or F to fire, hold R to repair", "E to interact, Q for a second action, M for the chart, Tab for your captain", "Esc to pause or return to the launcher"],
+    tutorial: [
+      "Take the wheel at the main pier and follow the gold marker to a freighter.",
+      "Clear the deck, board the ship and bring a crate to Ayaan at the harbor.",
+      "Store loose coins at your safehouse. Visit the boatyard to hire your first crew.",
+    ],
+    tags: ["3D", "open world", "action", "pirates", "boats", "Mogadishu", "solo"],
+    difficulties: ["normal"],
+    usesCanvas: false,
+    isNew: true,
+    thumbnail: "/pirates/art.webp",
+    component: lazy(() => import("./pirates/Pirates")),
+  },
 ];
 
 export const gameMap = new Map(gameRegistry.map((game) => [game.id, game]));
