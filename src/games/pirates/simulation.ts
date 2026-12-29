@@ -1,4 +1,5 @@
 import { Ray } from "three";
+import { seaHeight } from "./swell";
 import { aimShot, livingGuards } from "./aim";
 import { berth, navigate } from "./fleet";
 import {
@@ -99,10 +100,9 @@ const sideOf = (a: Pose, b: Point, w: number, d: number) => {
   return world(a, Math.sign(t.x || 1) * (w / 2 - 0.42), clamp(t.z, -d * 0.34, d * 0.34));
 };
 
-export const seaHeight = (x: number, z: number, t: number) =>
-  Math.sin(x * 0.62 + z * 0.33 + t * 1.85) * 0.075 + Math.sin(z * 0.79 - x * 0.27 + t * 1.55) * 0.055;
+export { seaHeight };
 export const deckHeight = (p: Point, deck: number, t: number) =>
-  dimensions(deck).h + seaHeight(p.x, p.z, t) * 0.65;
+  dimensions(deck).h + seaHeight(p.x, p.z, t) * (deck < 0 ? 0.9 : 0.36);
 
 export class Voyage {
   s: Empire;

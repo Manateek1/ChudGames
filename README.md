@@ -42,6 +42,8 @@ Start from the library or the northeast island gate. Take the wheel in Mogadishu
 
 Use WASD to move, Shift to sprint, Space to jump and R to repair. Move the mouse to aim and hold left click or F to fire. A gold hit marker confirms a hit. Press the key shown beside an action to interact. Open the chart with M, the captain menu with Tab and the guide with H. Escape pauses the voyage and releases the cursor. Touch controls are available on mobile.
 
+The north-up minimap zooms out as you pick up speed. The white arrow shows where you’re looking, and the blue one shows where the boat is headed. Follow the gold bearing and distance to your target. Tap the minimap or press M to pick a numbered stop, mark a point on the chart or switch back to your objective. High and Ultra add reflections of nearby hulls and the waterfront. Auto adjusts quality as you play.
+
 Guest saves stay in this browser. Signed-in players use the shared ChudGames sync service. From the launcher, open Cloud saves and choose View pirate saves to import a later guest save or restore a conflicting empire. Each choice loads a complete snapshot. Graphics quality stays local to the browser. The game requires WebGL 2 and a connection for initial loading.
 
 ## How to Add a New Game

@@ -1,10 +1,25 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
-export type Surface = "plain" | "timber" | "plaster" | "stone" | "metal" | "leaf" | "glass";
+export type Surface =
+  | "plain"
+  | "timber"
+  | "plaster"
+  | "stone"
+  | "metal"
+  | "leaf"
+  | "glass"
+  | "enamel"
+  | "facade"
+  | "cotton"
+  | "woven"
+  | "leather"
+  | "chrome"
+  | "badge"
+  | "shade";
 export type Materials = Record<Surface, T.MeshStandardMaterial>;
 export type V = [number, number, number];
-export const seaBlue = 0x102f47,
+export const seaBlue = 0x235368,
   ink = 0x17212b,
   cream = 0xffedcb,
   wood = 0x8f593b,
@@ -21,49 +36,119 @@ export function materials() {
     timber: mat(0.82, 0, white),
     stone: mat(0.95, 0, white),
     leaf: mat(0.75),
-    glass: mat(0.18, 0.2),
+    glass: mat(0.15, 0.32),
+    chrome: mat(0.24, 0.56),
+    facade: mat(0.96, 0, new T.TextureLoader().load("/pirates/facades.webp")),
+    cotton: mat(0.96, 0, white),
+    woven: mat(0.88, 0, white),
+    leather: mat(0.69, 0, white),
+    enamel: mat(0.34, 0.19, white),
+    badge: mat(0.61),
+    shade: mat(1),
   };
+  const contact = document.createElement("canvas");
+  contact.width = contact.height = 96;
+  const pen = contact.getContext("2d")!;
+  const gradient = pen.createRadialGradient(48, 48, 0, 48, 48, 48);
+  gradient.addColorStop(0, "#100904b8");
+  gradient.addColorStop(0.4, "#140e0969");
+  gradient.addColorStop(1, "#19120c00");
+  pen.fillStyle = gradient;
+  pen.fillRect(0, 0, 96, 96);
+  paint.shade.map = new T.CanvasTexture(contact);
+  paint.shade.transparent = true;
+  paint.shade.depthWrite = false;
+  paint.woven.side = T.DoubleSide;
   paint.leaf.side = T.DoubleSide;
   paint.leaf.alphaTest = 0.48;
   paint.glass.transparent = true;
   paint.glass.opacity = 0.54;
-  let dead = false;
-  const image = new Image();
-  image.onload = () => {
-    if (dead) return;
-    const size = image.width / 2;
-    const maps = ["timber", "plaster", "stone", "metal"] as const;
-    maps.forEach((id, i) => {
-      const c = document.createElement("canvas");
-      c.width = c.height = 512;
-      c.getContext("2d")?.drawImage(
-        image,
-        (i % 2) * size + 3,
-        Math.floor(i / 2) * size + 3,
-        size - 6,
-        size - 6,
-        0,
-        0,
-        512,
-        512,
+  const facade = paint.facade.map!;
+  facade.colorSpace = T.SRGBColorSpace;
+  facade.anisotropy = 8;
+  const badge = document.createElement("canvas");
+  badge.width = 512;
+  badge.height = 128;
+  const ctx = badge.getContext("2d")!;
+  ctx.fillStyle = "#dfad60";
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillStyle = "#12343f";
+  ctx.fillRect(4, 4, 504, 120);
+  ctx.fillStyle = "#ffebbe";
+  ctx.textAlign = "center";
+  ctx.font = "bold 68px Georgia";
+  ctx.fillText("D A B A Y L", 256, 72, 460);
+  ctx.font = "bold 25px sans-serif";
+  ctx.fillText("M U Q D I S H O", 256, 108);
+  paint.badge.map = new T.CanvasTexture(badge);
+  paint.badge.map.colorSpace = T.SRGBColorSpace;
+  paint.badge.map.anisotropy = 4;
+  // Soft sky above the horizon and darker sea below it, with strong
+  // grazing highlights on wet paint and hardware.
+  for (const id of ["enamel", "glass", "chrome"] as const) {
+    const mat = paint[id];
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+        vec3 eyeDir=normalize(vViewPosition);
+        vec3 refl=inverseTransformDirection(reflect(-eyeDir,normal),viewMatrix);
+        float edge=pow(1.-abs(dot(eyeDir,normal)),3.);
+        vec3 lightBand=mix(vec3(.012,.055,.072),vec3(.74,.88,.97),smoothstep(-.12,.15,refl.y));
+        lightBand=mix(lightBand,vec3(.19,.38,.50),smoothstep(.18,1.,refl.y));
+        float shine=pow(max(dot(normalize(vec3(.41,.23,-.88)),refl),0.),25.);
+        outgoingLight+=lightBand*(.032+.24*edge+.23*metalnessFactor)+vec3(1.,.66,.26)*shine*.68;
+        #include <opaque_fragment>
+      `,
       );
-      const texture = new T.CanvasTexture(c);
-      texture.wrapS = texture.wrapT = T.RepeatWrapping;
-      texture.anisotropy = 4;
-      texture.colorSpace = T.SRGBColorSpace;
-      paint[id].map = texture;
-      paint[id].needsUpdate = true;
-    });
+    };
+  }
+  const atlases: HTMLImageElement[] = [];
+  const load = (url: string, maps: Surface[]) => {
+    for (const id of maps)
+      if (id === "cotton" || id === "timber" || id === "stone") paint[id].bumpMap = white;
+    const image = new Image();
+    atlases.push(image);
+    image.onload = () => {
+      const size = image.width / 2;
+      maps.forEach((id, i) => {
+        const c = document.createElement("canvas");
+        c.width = c.height = 512;
+        c.getContext("2d")?.drawImage(
+          image,
+          (i % 2) * size + 4,
+          Math.floor(i / 2) * size + 4,
+          size - 8,
+          size - 8,
+          0,
+          0,
+          512,
+          512,
+        );
+        const texture = new T.CanvasTexture(c);
+        texture.wrapS = texture.wrapT =
+          id === "timber" || id === "stone" ? T.RepeatWrapping : T.MirroredRepeatWrapping;
+        texture.anisotropy = 4;
+        texture.colorSpace = T.SRGBColorSpace;
+        paint[id].map = texture;
+        if (id === "cotton" || id === "timber" || id === "stone") {
+          paint[id].bumpMap = texture;
+          paint[id].bumpScale = id === "cotton" ? 0.008 : 0.033;
+        }
+        paint[id].needsUpdate = true;
+      });
+    };
+    image.src = url;
   };
-  image.src = "/pirates/surface.webp";
+  load("/pirates/surface.webp", ["timber", "plaster", "stone", "metal"]);
+  load("/pirates/weaves.webp", ["cotton", "enamel", "woven", "leather"]);
   const palm = new T.TextureLoader().load("/pirates/palm.webp");
   palm.colorSpace = T.SRGBColorSpace;
   paint.leaf.map = palm;
   return {
     paint,
     dispose: () => {
-      dead = true;
-      image.onload = null;
+      for (const image of atlases) image.onload = null;
       white.dispose();
       for (const m of Object.values(paint)) {
         m.map?.dispose();
@@ -72,6 +157,7 @@ export function materials() {
     },
   };
 }
+const shadowQuad = new T.PlaneGeometry(1, 1);
 const cube = new T.BoxGeometry();
 const sphere = new T.SphereGeometry(0.5, 12, 9);
 const rounded = new T.SphereGeometry(0.5, 18, 12);
@@ -122,7 +208,13 @@ class Batch {
       this.colors.push(color.r * shade, color.g * shade, color.b * shade);
       const u = uv?.getX(i) ?? 0,
         v = uv?.getY(i) ?? 0;
-      if (g === cube) {
+      if (
+        g === cube &&
+        surface !== "badge" &&
+        surface !== "leather" &&
+        surface !== "cotton" &&
+        surface !== "woven"
+      ) {
         this.uv.push(
           (u * (Math.abs(n.getX(i)) > 0.5 ? d : w)) / tile,
           (v * (Math.abs(n.getY(i)) > 0.5 ? d : h)) / tile,
@@ -140,7 +232,9 @@ class Batch {
     g.setAttribute("uv", new T.Float32BufferAttribute(this.uv, 2));
     g.setIndex(this.indices);
     const mesh = new T.Mesh(g, mat);
-    mesh.castShadow = mesh.receiveShadow = true;
+    // The batch already contains its local transforms. Only its parent moves.
+    mesh.matrixAutoUpdate = false;
+    mesh.castShadow = mesh.receiveShadow = !mat.transparent;
     return mesh;
   }
 }
@@ -176,11 +270,22 @@ export class Model {
     ry = 0,
     rz = 0,
   ) {
-    this.add(cube, c, x, y, z, w, h, d, rx, ry, rz, s);
+    this.add(cube, c, x, y, z, w, h, d, rx, ry, rz, c === steel && s === "plain" ? "chrome" : s);
   }
-  cushion(c: number, x: number, y: number, z: number, w: number, h: number, d: number, r: number, rx = 0) {
+  cushion(
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    r: number,
+    rx = 0,
+    s: Surface = "plain",
+  ) {
     const g = new RoundedBoxGeometry(w, h, d, 1, r);
-    this.add(g, c, x, y, z, 1, 1, 1, rx);
+    this.add(g, c, x, y, z, 1, 1, 1, rx, 0, 0, s);
     g.dispose();
   }
   ball(
@@ -195,8 +300,9 @@ export class Model {
     ry = 0,
     rz = 0,
     fine = false,
+    s: Surface = "plain",
   ) {
-    this.add(fine ? rounded : sphere, c, x, y, z, w, h, d, rx, ry, rz);
+    this.add(fine ? rounded : sphere, c, x, y, z, w, h, d, rx, ry, rz, s);
   }
   tube(
     c: number,
@@ -210,10 +316,12 @@ export class Model {
     ry = 0,
     rz = 0,
     n = 12,
+    s: Surface = "plain",
   ) {
+    if (c === steel && s === "plain") s = "chrome";
     const k = r2 / r + "-" + n;
     if (!cylinders.has(k)) cylinders.set(k, new T.CylinderGeometry(r2 / r, 1, 1, n));
-    this.add(cylinders.get(k)!, c, x, y, z, r, h, r, rx, ry, rz);
+    this.add(cylinders.get(k)!, c, x, y, z, r, h, r, rx, ry, rz, s);
   }
   line(c: number, a: V, b: V, r: number, n = 8) {
     const dx = b[0] - a[0],
@@ -233,6 +341,9 @@ export class Model {
       n,
     );
   }
+  shade(x: number, y: number, z: number, w: number, d: number) {
+    this.add(shadowQuad, 0xffffff, x, y, z, w, d, 1, -Math.PI / 2, 0, 0, "shade");
+  }
   finish(paint: Materials, parent = new T.Group()) {
     for (const [id, b] of this.groups) parent.add(b.mesh(paint[id]));
     this.groups.clear();
@@ -240,12 +351,13 @@ export class Model {
   }
 }
 export function crate(m: Model, x: number, y: number, z: number, c = 0xb5814f) {
+  m.shade(x, y + 0.008, z, 1.56, 1.27);
   m.box(c, x, y + 0.32, z, 0.89, 0.64, 0.66, "timber");
   for (const side of [-0.31, 0.31]) m.box(ink, x + side, y + 0.32, z, 0.045, 0.655, 0.676);
   m.box(cream, x, y + 0.32, z + 0.333, 0.33, 0.19, 0.01);
 }
 export function disposeGeometry(obj: T.Object3D) {
   obj.traverse((o) => {
-    if (o instanceof T.Mesh) o.geometry.dispose();
+    if (o instanceof T.Mesh || o instanceof T.Points) o.geometry.dispose();
   });
 }

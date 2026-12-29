@@ -73,7 +73,7 @@ export function Hud({ game, showFps }: { game: Session; showFps: boolean }) {
               );
             })}
             <i>▼</i>
-            {meters > 4 && (s.sailed || game.v.chosen !== -1 || !v.atBoat) && (
+            {meters > 4 && (s.sailed || v.chosen !== -1 || v.target || !v.atBoat) && (
               <strong style={{ left: clamp(50 + diff * 0.69, 10, 90) + "%" }}>
                 {diff < -65 ? "‹ " : ""}◆ {meters} m{diff > 65 ? " ›" : ""}
               </strong>
@@ -131,7 +131,7 @@ export function Hud({ game, showFps }: { game: Session; showFps: boolean }) {
           <div className="ps-vitals">
             <button aria-label="Navigation map" onClick={() => game.show("Chart")}>
               <MapView game={game} mini />
-              <b>N</b>
+              {meters > 8 && <span className="ps-distance">◆ {meters} m</span>}
             </button>
             <label>
               {riding ? <ShieldCheck weight="fill" /> : <Heart weight="fill" />}

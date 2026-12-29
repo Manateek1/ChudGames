@@ -4,11 +4,17 @@ import { actor } from "./actors";
 import { materials, Model, crate, disposeGeometry } from "./geometry";
 import { harbor } from "./harbor";
 import { ocean } from "./ocean";
-import { speedboat, freighter, helicopter, sedan } from "./transport";
+import { atmosphere, flock, sunDirection } from "./atmosphere";
+import { reflections } from "./reflection";
+import { attitude } from "./swell";
+import { ensign, speedboat, freighter, helicopter, sedan } from "./transport";
 import { Fidelity } from "./quality";
 import { deckHeight, type Voyage, type Event } from "./simulation";
 import { clamp, locations, distance, solid, ships, local, along, type Pose } from "./world";
 import type { Quality } from "./empire";
+
+const cityRange = [112, 152, 196, 260];
+const detailRange = [48, 68, 88, 137];
 
 export function createView(
   canvas: HTMLCanvasElement,
@@ -31,47 +37,50 @@ export function createView(
     s = v.s;
   const source = materials(),
     { paint } = source;
-  const sky = new T.TextureLoader().load("/pirates/sky.webp", (map: T.Texture) => {
-    // Blend the panorama's right margin into the first column before wrapping.
-    const img = map.image as HTMLImageElement;
-    const strip = document.createElement("canvas");
-    strip.width = img.width;
-    strip.height = img.height;
-    const ctx = strip.getContext("2d")!;
-    ctx.drawImage(img, 0, 0);
-    const seam = 72;
-    for (let x = 0; x < seam; x++) {
-      ctx.globalAlpha = (x + 1) / seam;
-      ctx.drawImage(img, seam - 1 - x, 0, 1, img.height, img.width - seam + x, 0, 1, img.height);
-    }
-    map.image = strip;
-    map.needsUpdate = true;
-  });
-  sky.colorSpace = T.SRGBColorSpace;
-  const dome = new T.Mesh(
-    new T.SphereGeometry(308, 40, 24),
-    new T.MeshBasicMaterial({ map: sky, side: T.BackSide, depthWrite: false, fog: false }),
-  );
-  dome.scale.x = -1;
-  dome.rotation.y = 2.44;
-  dome.renderOrder = 1000;
-  scene.add(dome);
-  scene.background = new T.Color(0x9bcee9);
-  const fog = new T.FogExp2(0xb4d6ec, 0.006);
+  const { sky, dome, uniforms } = atmosphere();
+  const birds = flock(uniforms.time);
+  const mirror = reflections();
+  renderer.setClearColor(0, 0);
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.02;
+  scene.add(dome, birds);
+  const fog = new T.FogExp2(0xf3c9a1, 0.0054);
   scene.fog = fog;
-  const sun = new T.DirectionalLight(0xffebce, 2.62);
+  const sun = new T.DirectionalLight(0xffdec1, 3.6);
   sun.shadow.normalBias = 0.032;
   sun.shadow.bias = -0.00024;
   Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 118 });
   sun.shadow.camera.updateProjectionMatrix();
   renderer.shadowMap.type = T.PCFShadowMap;
-  scene.add(new T.HemisphereLight(0xfffbf4, 0xbac8dd, 1.56), sun, sun.target);
-  const water = ocean(sky);
+  const bounce = new T.DirectionalLight(0xbadaff, 1.18);
+  bounce.position.set(-11, 10, 21);
+  scene.add(new T.HemisphereLight(0xeaf5ff, 0xe7c6a5, 1.7), bounce, sun, sun.target);
+  const water = ocean(uniforms, mirror.uniforms);
   scene.add(water.mesh);
   const districts = harbor(scene, paint);
+  // The small mirror only needs large surfaces, never fittings, decals or crew.
+  const reflected = new Set([
+    paint.enamel,
+    paint.metal,
+    paint.plaster,
+    paint.facade,
+    paint.timber,
+    paint.stone,
+    paint.leaf,
+  ]);
+  const reflect = (g: T.Object3D) =>
+    g.traverse((m) => {
+      if (m instanceof T.HemisphereLight || (m instanceof T.Mesh && reflected.has(m.material)))
+        m.layers.enable(1);
+    });
+  for (const group of scene.children)
+    if (group instanceof T.Group || group instanceof T.HemisphereLight) reflect(group);
   const boat = speedboat(paint),
     fly = helicopter(paint);
   const cars = s.cars.map((_, i) => sedan(paint, i));
+  const banner = ensign();
+  boat.add(banner.flag);
+  reflect(boat);
   scene.add(boat, fly.root, ...cars);
   const makeCrate = () => {
     const m = new Model();
@@ -121,6 +130,7 @@ export function createView(
       return person;
     });
     scene.add(root);
+    reflect(root);
     return { root, guards, boxes };
   });
   for (let i = 1; i < 6; i++) {
@@ -130,18 +140,7 @@ export function createView(
     vendor.rotation.y = -Math.PI / 2;
     scene.add(vendor);
   }
-  const shadeCanvas = document.createElement("canvas");
-  shadeCanvas.width = shadeCanvas.height = 64;
-  const ctx = shadeCanvas.getContext("2d")!;
-  const tint = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  tint.addColorStop(0, "#150e08bd");
-  tint.addColorStop(0.49, "#150e0877");
-  tint.addColorStop(1, "#150e0800");
-  ctx.fillStyle = tint;
-  ctx.fillRect(0, 0, 64, 64);
-  const shadeMap = new T.CanvasTexture(shadeCanvas);
-  const shade = new T.MeshBasicMaterial({ map: shadeMap, transparent: true, depthWrite: false });
-  const shadow = new T.Mesh(new T.PlaneGeometry(0.97, 0.75), shade);
+  const shadow = new T.Mesh(new T.PlaneGeometry(1.26, 0.87), paint.shade);
   shadow.rotation.x = -Math.PI / 2;
   scene.add(shadow);
   const enemies = s.enemies.map((e, i) => {
@@ -194,6 +193,7 @@ export function createView(
     );
     renderer.setDrawingBufferSize(width, height, scale);
     camera.aspect = width / height;
+    mirror.resize(tier, camera.aspect);
     camera.updateProjectionMatrix();
     const size = [512, 768, 1024, 2048][tier];
     if (sun.shadow.mapSize.width !== size) {
@@ -209,7 +209,7 @@ export function createView(
   observer.observe(canvas);
   resize();
   // Warm the tracer and crew materials before the first encounter.
-  renderer.compile(scene, camera);
+  let warmed = false;
   const place = (g: T.Object3D, p: Pose, y: number) => {
     g.position.set(p.x, y, p.z);
     g.rotation.y = -p.yaw;
@@ -218,6 +218,10 @@ export function createView(
     aim = new T.Vector3();
   function frame(dt: number, movement: number, firing: boolean) {
     if (tier !== quality.tier) resize();
+    if (!warmed) {
+      renderer.compile(scene, camera);
+      warmed = true;
+    }
     const t = s.time,
       p = s.player,
       b = s.boat,
@@ -241,7 +245,16 @@ export function createView(
     place(hero.root, p, swim ? p.y + 0.73 : p.y);
     if (aiming) hero.root.rotation.y = -v.heading;
     const kick = reduced ? 0 : Math.max(0, 0.075 - (t - v.lastShot) * 0.7);
-    hero.animate(phase, movement, aiming, helm, swim, !!v.climb, Math.asin(ray.direction.y) + kick);
+    hero.animate(
+      phase,
+      movement,
+      aiming,
+      helm,
+      swim,
+      !!v.climb,
+      Math.asin(ray.direction.y) + kick,
+      reduced ? 0 : t,
+    );
     cargo.visible = p.cargo.length > 0 && hero.root.visible && !aiming && !helm;
     if (cargo.visible) {
       const pos = along(p, p.yaw, -0.29);
@@ -249,8 +262,19 @@ export function createView(
       cargo.rotation.y = -p.yaw;
       cargo.scale.setScalar(0.66);
     }
+    banner.update(reduced ? 0 : t);
     place(boat, b, deckHeight(b, -1, t));
-    boat.rotation.x = reduced ? 0 : Math.sin(t * 1.75) * 0.012 + Math.abs(b.speed) * 0.0025;
+    if (!reduced) {
+      const tilt = attitude(b, t, 8, 3.8);
+      boat.rotation.set(tilt.pitch + Math.abs(b.speed) * 0.0028, -b.yaw, tilt.roll, "YXZ");
+      if (p.deck === -1 && !v.climb) {
+        const l = local(b, p);
+        const lift = l.x * tilt.roll - l.z * boat.rotation.x;
+        hero.root.position.y += lift;
+        shadow.position.y += lift;
+        cargo.position.y += lift;
+      }
+    }
     crew.forEach((g, i) => {
       g.visible = i < s.team;
     });
@@ -266,9 +290,15 @@ export function createView(
     for (let i = 0; i < vessels.length; i++) {
       const ship = vessels[i],
         a = s.ships[i];
-      ship.root.visible = !a.respawn;
+      const range = distance(a, p);
+      ship.root.visible = !a.respawn && range < cityRange[tier] + 48;
+      if (!ship.root.visible) continue;
       place(ship.root, a, deckHeight(a, i, t));
-      const near = distance(a, p) < 58;
+      if (!reduced && p.deck !== i) {
+        const tilt = attitude(a, t, ships[i].d, ships[i].w);
+        ship.root.rotation.set(tilt.pitch * 0.53, -a.yaw, tilt.roll * 0.42, "YXZ");
+      } else ship.root.rotation.set(0, -a.yaw, 0, "YXZ");
+      const near = range < 58;
       for (let j = 0; j < ship.guards.length; j++) {
         const g = ship.guards[j];
         g.visible = near && !!(livingGuards(a) & (1 << j));
@@ -294,11 +324,16 @@ export function createView(
     place(fly.root, s.air, air ? p.y : 1);
     fly.rotor.rotation.y = air ? t * 33 : 0.29;
     for (const f of flashes) f.obj.visible = f.until > t;
-    for (const g of districts) g.visible = distance(p, g.userData.center) < [108, 145, 184, 258][tier];
+    for (const block of districts) {
+      const d = Math.hypot(p.x - block.x, p.z - clamp(p.z, block.from, block.to));
+      block.group.visible = d < cityRange[tier];
+      if (block.group.visible) for (const piece of block.detail) piece.visible = d < detailRange[tier];
+    }
     dome.position.copy(eye);
-    sun.position.set(p.x + 33, 39, p.z + 15);
+    sun.position.set(p.x + sunDirection.x * 53, 25, p.z + sunDirection.z * 53);
     sun.target.position.set(p.x, 0, p.z);
-    water.update(t, b, eye, tier);
+    water.update(t, s, eye, tier, reduced);
+    mirror.render(renderer, scene, camera, tier);
     renderer.render(scene, camera);
   }
 
@@ -393,9 +428,10 @@ export function createView(
       disposeGeometry(escort);
       sky.dispose();
       dome.material.dispose();
-      water.mesh.material.dispose();
-      shade.dispose();
-      shadeMap.dispose();
+      banner.dispose();
+      birds.material.dispose();
+      water.dispose();
+      mirror.dispose();
       source.dispose();
       red.dispose();
       gold.dispose();

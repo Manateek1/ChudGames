@@ -41,7 +41,7 @@ export const locations = [
   { x: -23, z: -28, name: "Outfitter", type: "shop" },
   { ...airfield, name: "Helipad", type: "pad" },
   { x: manor.x + 10, z: manor.z, name: "Hilltop mansion", type: "property" },
-  ...islands.map((i) => ({ ...i, x: i.x - 8, type: "island" })),
+  ...islands.map((i) => ({ ...i, x: i.x - 8, type: "island" as const })),
 ] as const;
 export const home = locations[0];
 export const inHouse = (p: Point) => inside(p, house, -0.18);
