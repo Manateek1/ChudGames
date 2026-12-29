@@ -62,6 +62,33 @@ export class AudioManager {
     }
   }
 
+  async loadEffect(url: string, signal: AbortSignal): Promise<AudioBuffer | null> {
+    try {
+      const context = this.ensureContext();
+      if (!context) return null;
+      const response = await fetch(url, { signal });
+      if (!response.ok) return null;
+      const bytes = await response.arrayBuffer();
+      return signal.aborted ? null : await context.decodeAudioData(bytes);
+    } catch {
+      // Games can fall back to a synthesized effect when the asset is unavailable.
+      return null;
+    }
+  }
+
+  playEffect(buffer: AudioBuffer, level = 1, rate = 1): void {
+    const context = this.context;
+    if (!this.enabled || !context || !this.master) return;
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    gain.gain.value = level;
+    source.connect(gain);
+    gain.connect(this.master);
+    source.start();
+  }
+
   private tone(
     frequency: number,
     duration: number,

@@ -20,6 +20,7 @@ export class Session {
   fault = "";
   time = Date.now();
   redraw = () => {};
+  private releaseInput = () => {};
   constructor(save: Empire, slot: SaveSlot) {
     this.slot = slot;
     this.v = new Voyage(save);
@@ -36,13 +37,13 @@ export class Session {
   interact(i: number) {
     if (this.v.panel) return;
     this.v.act(i);
+    if (this.v.panel) this.releaseInput();
     if (this.v.dirty) this.save();
     this.redraw();
   }
   show(panel: Panel | null) {
     this.v.panel = panel;
-    this.buttons.clear();
-    Object.assign(this.controls, neutral);
+    this.releaseInput();
     this.redraw();
   }
   track(i: number, target: Point | null = null) {
@@ -105,9 +106,6 @@ export class Session {
                   ? "Guide"
                   : "Pause";
         this.show(v.panel === panel || (v.panel && panel === "Pause") ? null : panel);
-        drag = null;
-        pressed = false;
-        stick = strafe = 0;
         return;
       }
       if (v.panel) return;
@@ -118,14 +116,35 @@ export class Session {
       if (i >= 0) this.interact(i);
     };
     const up = (e: KeyboardEvent) => keys.delete(e.code);
+    // Unlocked movement also works in embeds that deny pointer lock.
+    const looking = () => document.pointerLockElement === canvas;
+    let locked = false;
+    const lockChanged = () => {
+      const wasLocked = locked;
+      locked = looking();
+      if (locked && v.panel) document.exitPointerLock();
+      else if (wasLocked && !locked && !v.panel) this.show("Pause");
+    };
+    const look = (e: MouseEvent) => {
+      if (v.panel || drag !== null || (!looking() && e.target !== canvas)) return;
+      if (e.movementX || e.movementY) v.look(e.movementX * 0.003, e.movementY * 0.0027);
+    };
+    const fire = (e: MouseEvent) => {
+      if (v.panel || (e.button !== 0 && e.button !== 2)) return;
+      pressed = fireOnce = true;
+      if (!looking()) canvas.requestPointerLock?.()?.catch(() => {});
+    };
+    const release = (e: MouseEvent) => {
+      pressed = !!(e.buttons & 3);
+    };
     const begin = (e: PointerEvent) => {
-      if (v.panel || drag !== null) return;
+      if (e.pointerType === "mouse" || v.panel || drag !== null) return;
+      e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
       x = e.clientX;
       y = e.clientY;
       drag = e.pointerId;
       moved = 0;
-      pressed = e.button === 2;
     };
     const move = (e: PointerEvent) => {
       if (v.panel || drag !== e.pointerId) return;
@@ -134,12 +153,11 @@ export class Session {
       x = e.clientX;
       y = e.clientY;
       moved += Math.hypot(dx, dy);
-      v.look(dx * 0.006, -dy * 0.005);
+      v.look(dx * 0.006, dy * 0.005);
     };
     const end = (e: PointerEvent) => {
       if (drag !== e.pointerId) return;
       if (!v.panel && moved < 6 && e.type === "pointerup") fireOnce = true;
-      pressed = false;
       drag = null;
     };
     const joy = canvas.parentElement!.querySelector<HTMLElement>(".ps-stick");
@@ -159,12 +177,15 @@ export class Session {
       joy?.style.removeProperty("--x");
       joy?.style.removeProperty("--y");
     };
-    const pause = () => {
+    this.releaseInput = () => {
       stop();
-      pressed = false;
+      pressed = fireOnce = false;
       drag = null;
-      fireOnce = false;
       keys.clear();
+      Object.assign(c, neutral);
+      if (looking()) document.exitPointerLock();
+    };
+    const pause = () => {
       if (!v.panel || v.panel === "Merchant") this.show("Pause");
       this.save();
     };
@@ -174,11 +195,21 @@ export class Session {
     const context = (e: Event) => e.preventDefault();
     const abort = new AbortController(),
       options = { signal: abort.signal };
+    const samples: Record<"pistol" | "rifle", AudioBuffer | null> = { pistol: null, rifle: null };
+    for (const weapon of ["pistol", "rifle"] as const) {
+      void audio.loadEffect("/pirates/" + weapon + ".wav", abort.signal).then((buffer) => {
+        if (!abort.signal.aborted) samples[weapon] = buffer;
+      });
+    }
     window.addEventListener("keydown", down, options);
     window.addEventListener("keyup", up, options);
     window.addEventListener("blur", pause, options);
     window.addEventListener("pagehide", pause, options);
     document.addEventListener("visibilitychange", hide, options);
+    document.addEventListener("pointerlockchange", lockChanged, options);
+    document.addEventListener("mousemove", look, options);
+    canvas.addEventListener("mousedown", fire, options);
+    window.addEventListener("mouseup", release, options);
     canvas.addEventListener("pointerdown", begin, options);
     canvas.addEventListener("pointermove", move, options);
     canvas.addEventListener("pointerup", end, options);
@@ -231,9 +262,14 @@ export class Session {
           case "coin":
             audio.fortlitePickup();
             break;
-          case "shoot":
-            audio.fortliteFire(s.rifle ? "rifle" : "pistol");
+          case "shoot": {
+            const weapon = event.weapon === "pistol" ? "pistol" : "rifle";
+            const sample = samples[weapon];
+            if (sample)
+              audio.playEffect(sample, event.weapon === "crew" ? 0.35 : 1, 0.97 + Math.random() * 0.06);
+            else audio.fortliteFire(weapon);
             break;
+          }
           case "step":
             audio.fortliteFootstep(c.run);
             break;
@@ -241,6 +277,7 @@ export class Session {
             audio.explosion();
             break;
           case "impact":
+            if (samples.rifle) audio.playEffect(samples.rifle, 0.24, 0.88);
             audio.fortliteDamage();
             break;
           case "jump":
@@ -269,6 +306,8 @@ export class Session {
     return () => {
       cancelAnimationFrame(frame);
       abort.abort();
+      this.releaseInput();
+      this.releaseInput = () => {};
       this.save();
       view.dispose();
       this.view = null;

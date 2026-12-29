@@ -1,3 +1,5 @@
+import { Ray } from "three";
+import { aimShot, livingGuards } from "./aim";
 import { berth, navigate } from "./fleet";
 import {
   names,
@@ -79,7 +81,12 @@ export const neutral: Controls = {
   repair: false,
 };
 export type Sound = "shoot" | "impact" | "coin" | "boom" | "step" | "jump";
-export type Event = { kind: Sound; from?: Point; to?: Point };
+export type Event = {
+  kind: Sound;
+  from?: Point;
+  to?: Point & { y?: number };
+  weapon?: "pistol" | "rifle" | "crew";
+};
 export type Action = { name: string; run: () => void };
 const pier = { x: 0, z: 0 };
 const near = (p: Point, q: Point, n: number) => distance(p, q) < n;
@@ -108,6 +115,8 @@ export class Voyage {
   target: Point | null = null;
   // Negative deck ids distinguish shore/air (-2) and the player's boat (-1).
   lastShot = -100;
+  lastStrike = -100;
+  sight: (() => Ray) | null = null;
   lastHit = -100;
   lastStep = 0;
   lastRepair = -100;
@@ -230,6 +239,7 @@ export class Voyage {
     b.pilot = false;
     b.rescue = false;
     this.heading = b.yaw;
+    this.pitch = 0.17;
     this.freeLook = 0;
     if (!this.s.sailed) this.say("Head for the freighter and fire to disable it");
     this.s.sailed = true;
@@ -640,7 +650,7 @@ export class Voyage {
       }
     } else p.hp -= amount;
   }
-  private fight(a: Vessel | Enemy, amount: number) {
+  private fight(a: Vessel | Enemy, amount: number, guard?: number) {
     const s = this.s,
       p = s.player;
     if ("guards" in a) {
@@ -654,6 +664,8 @@ export class Voyage {
           this.events.push({ kind: "boom" });
         }
       } else if (a.guards > 0) {
+        const living = livingGuards(a);
+        a.guardMask = guard === undefined ? living & (living - 1) : living & ~(1 << guard);
         a.guards--;
         p.loose += 40;
         xp(s, 24);
@@ -680,24 +692,20 @@ export class Voyage {
     }
     this.dirty = true;
   }
-  private targets(range: number, aimed: boolean) {
+  private crewTarget(range: number) {
     const s = this.s,
       p = s.player;
     let best = Infinity,
       who: Vessel | Enemy | undefined;
-    const consider = (a: Vessel | Enemy, dist: number, angle: number) => {
-      if (dist > range || dist >= best) return;
-      const diff = Math.abs(wrap(bearing(p, a) - this.heading));
-      if (aimed && diff > angle && dist > 5) return;
-      if (!clearPath(p, a)) return;
-      best = dist + (aimed ? diff * 6 : 0);
+    const consider = (a: Vessel | Enemy, dist: number) => {
+      if (dist > range || dist >= best || !clearPath(p, a)) return;
+      best = dist;
       who = a;
     };
     for (const a of s.enemies)
-      if (a.hp > 0 && (a.kind !== "police" || s.stars > 0))
-        consider(a, distance(a, p), 0.34 + s.ranks[2] * 0.03);
+      if (a.hp > 0 && (a.kind !== "police" || s.stars > 0)) consider(a, distance(a, p));
     s.ships.forEach((a, i) => {
-      if (!a.respawn && a.guards > 0) consider(a, deckDistance(a, p, ships[i]), 0.5 + s.ranks[2] * 0.03);
+      if (!a.respawn && a.guards > 0) consider(a, deckDistance(a, p, ships[i]));
     });
     return who;
   }
@@ -755,20 +763,39 @@ export class Voyage {
       const aboard = p.mode === "helm" || p.mode === "air";
       if (c.fire && s.time - this.lastShot >= (aboard ? 0.38 : s.rifle ? 0.16 : 0.32)) {
         this.lastShot = s.time;
-        const a = this.targets((aboard ? 68 : s.rifle ? 52 : 32) + s.ranks[2] * 2, true);
-        const target = a ?? along(p, this.heading, 42);
-        if (p.mode === "foot") p.yaw = bearing(p, target);
-        this.events.push({ kind: "shoot", from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z } });
-        if (a) this.fight(a, (aboard ? 24 : s.rifle ? 31 : 21) + s.ranks[2] * 4);
+        const ray = this.sight?.() ?? new Ray();
+        if (!this.sight) {
+          // Before the first render, sight straight ahead from the muzzle.
+          ray.origin.set(p.x, p.y + 1.38, p.z);
+          ray.direction.set(Math.sin(this.heading), 0, -Math.cos(this.heading));
+        }
+        const range = (aboard ? 68 : s.rifle ? 52 : 32) + s.ranks[2] * 2;
+        const { target, to, guard } = aimShot(s, ray, range);
+        if (p.mode === "foot") p.yaw = bearing(p, to);
+        this.events.push({
+          kind: "shoot",
+          from: { x: p.x, z: p.z },
+          to,
+          weapon: aboard || s.rifle ? "rifle" : "pistol",
+        });
+        if (target) {
+          this.lastStrike = s.time;
+          this.fight(target, (aboard ? 24 : s.rifle ? 31 : 21) + s.ranks[2] * 4, guard);
+        }
       }
       const support = s.fleet.filter((v) => v.arrives > 0 && v.arrives <= now && v.supportUntil > now);
       const force = (p.deck === -1 ? s.team : 0) + support.length * 2;
       if (force && s.time > this.lastCrewShot + Math.max(0.36, 2.4 - force * 0.27 - s.ranks[6] * 0.09)) {
-        const a = this.targets(34, false);
+        const a = this.crewTarget(34);
         if (a) {
           this.lastCrewShot = s.time;
           const src = support.length ? this.escorts[s.fleet.indexOf(support[0])] : s.boat;
-          this.events.push({ kind: "shoot", from: { x: src.x, z: src.z }, to: { x: a.x, z: a.z } });
+          this.events.push({
+            kind: "shoot",
+            weapon: "crew",
+            from: { x: src.x, z: src.z },
+            to: { x: a.x, z: a.z },
+          });
           this.fight(a, 13 + force * 2 + s.ranks[6]);
         }
       }
@@ -798,7 +825,9 @@ export class Voyage {
     if (this.panel && this.panel !== "Merchant") return;
     s.time += dt;
     const p = s.player;
-    this.freeLook -= dt;
+    // Keep a deliberate aim while stationary or firing. Resume chase view when travelling.
+    if (c.forward || c.side) this.freeLook -= dt;
+    if (c.fire && this.freeLook > 0) this.freeLook = 1.4;
     if (c.look) this.look(c.look * dt * 2.4, 0);
     this.boats(dt, c);
     this.travel(dt, c);

@@ -65,6 +65,7 @@ export type Enemy = Pose & {
 export type Vessel = Pose & {
   hp: number;
   guards: number;
+  guardMask?: number;
   loot: number;
   reload: number;
   respawn: number;

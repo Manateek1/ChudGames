@@ -466,7 +466,7 @@ export function Menus({ game, props, quit }: { game: Session; props: GameCompone
               <p>
                 {game.touch
                   ? "Use the stick to move and drag the water to look. Tap an action when you reach a ladder, wheel or stall."
-                  : "Move with WASD. Drag to look or use ← and →. Shift sprints and Space jumps. Press E, Q or the key beside an action."}
+                  : "Move with WASD. Move the mouse to look or use ← and →. Shift sprints and Space jumps. Press E, Q or the key beside an action."}
               </p>
               <p>
                 Take the wheel and follow the gold diamond. Accelerate forward, reverse to brake and turn left
@@ -474,7 +474,8 @@ export function Menus({ game, props, quit }: { game: Session; props: GameCompone
               </p>
               <h3>Board and trade</h3>
               <p>
-                Face a rival and {game.touch ? "hold the crosshair" : "hold F or right click"} to fire.
+                Aim the crosshair and {game.touch ? "hold the fire button" : "hold left click or F"} to shoot.
+                {!game.touch && " Press Esc to pause and release the cursor."}
                 Disable the ship and clear its guards. Pull alongside and board, or jump and catch a ladder.{" "}
                 {game.touch ? "Hold the wrench" : "Hold R"} to repair.
               </p>

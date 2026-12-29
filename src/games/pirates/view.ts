@@ -1,4 +1,5 @@
 import * as T from "three";
+import { guardOffset, livingGuards, sightHeight } from "./aim";
 import { actor } from "./actors";
 import { materials, Model, crate, disposeGeometry } from "./geometry";
 import { harbor } from "./harbor";
@@ -23,7 +24,9 @@ export function createView(
     powerPreference: "high-performance",
   });
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(54, 1, 0.055, 355);
+    camera = new T.PerspectiveCamera(54, 1, 0.055, 355),
+    crosshair = new T.Vector2(),
+    sight = new T.Raycaster();
   const quality = new Fidelity(q, touch),
     s = v.s;
   const source = materials(),
@@ -112,7 +115,8 @@ export function createView(
     });
     const guards = Array.from({ length: d.guards }, (_, j) => {
       const person = sailors[(j + i + 2) % 4].clone();
-      person.position.set((j % 2 ? 1 : -1) * d.w * 0.36, 0.04, j < 2 ? -2 : 2.7);
+      const offset = guardOffset(d.w, j);
+      person.position.set(offset.x, 0.04, offset.z);
       root.add(person);
       return person;
     });
@@ -164,10 +168,12 @@ export function createView(
       beam = slot.obj;
     const { from: a, to: b } = event;
     const hit = event.kind === "impact",
-      height = s.player.y + 1.38;
-    beam.position.set((a.x + b.x) / 2, (height + 2.57) / 2, (a.z + b.z) / 2);
-    beam.lookAt(b.x, hit ? height : 2.57, b.z);
-    beam.scale.z = distance(a, b);
+      height = s.player.y + 1.38,
+      fromY = hit ? 2.57 : height,
+      toY = b.y ?? (hit ? height : 2.57);
+    beam.position.set((a.x + b.x) / 2, (fromY + toY) / 2, (a.z + b.z) / 2);
+    beam.lookAt(b.x, toY, b.z);
+    beam.scale.z = Math.hypot(a.x - b.x, fromY - toY, a.z - b.z);
     beam.material = hit ? red : gold;
     slot.until = s.time + 0.087;
   }
@@ -219,7 +225,7 @@ export function createView(
       air = p.mode === "air",
       helm = p.mode === "helm",
       swim = p.mode === "swim";
-    const speed = helm ? Math.abs(b.speed) : driving ? Math.abs(s.cars[p.car].speed) : air ? 20 : 0;
+    const ray = cameraRay(dt);
     if (s.outfit !== outfit) {
       scene.remove(hero.root);
       disposeGeometry(hero.root);
@@ -233,7 +239,9 @@ export function createView(
     shadow.visible = hero.root.visible && !swim && !v.climb && !v.jumpSpeed;
     shadow.position.set(p.x, p.y + 0.058, p.z);
     place(hero.root, p, swim ? p.y + 0.73 : p.y);
-    hero.animate(phase, movement, aiming, helm, swim, !!v.climb);
+    if (aiming) hero.root.rotation.y = -v.heading;
+    const kick = reduced ? 0 : Math.max(0, 0.075 - (t - v.lastShot) * 0.7);
+    hero.animate(phase, movement, aiming, helm, swim, !!v.climb, Math.asin(ray.direction.y) + kick);
     cargo.visible = p.cargo.length > 0 && hero.root.visible && !aiming && !helm;
     if (cargo.visible) {
       const pos = along(p, p.yaw, -0.29);
@@ -263,7 +271,7 @@ export function createView(
       const near = distance(a, p) < 58;
       for (let j = 0; j < ship.guards.length; j++) {
         const g = ship.guards[j];
-        g.visible = j < a.guards && near;
+        g.visible = near && !!(livingGuards(a) & (1 << j));
         if (g.visible) g.rotation.y = a.yaw + Math.atan2(a.x - p.x, a.z - p.z);
       }
       for (let j = 0; j < ship.boxes.length; j++) ship.boxes[j].visible = j < a.loot && near;
@@ -287,13 +295,27 @@ export function createView(
     fly.rotor.rotation.y = air ? t * 33 : 0.29;
     for (const f of flashes) f.obj.visible = f.until > t;
     for (const g of districts) g.visible = distance(p, g.userData.center) < [108, 145, 184, 258][tier];
+    dome.position.copy(eye);
+    sun.position.set(p.x + 33, 39, p.z + 15);
+    sun.target.position.set(p.x, 0, p.z);
+    water.update(t, b, eye, tier);
+    renderer.render(scene, camera);
+  }
+
+  function cameraRay(dt: number) {
+    const p = s.player,
+      driving = p.mode === "car",
+      air = p.mode === "air",
+      helm = p.mode === "helm",
+      swim = p.mode === "swim";
+    const speed = helm ? Math.abs(s.boat.speed) : driving ? Math.abs(s.cars[p.car].speed) : air ? 20 : 0;
     const yaw = v.heading,
       sn = Math.sin(yaw),
       cs = Math.cos(yaw);
     const wide = width > height,
       ride = helm || air || driving;
     const shoulder = ride ? 0 : Math.min(wide ? 1.08 : 0.34, (width / height) * 0.64);
-    const desired = air ? 15 : helm ? 11.6 : driving ? 7.6 : aiming ? 2.75 : swim ? 4.6 : 3.41;
+    const desired = air ? 15 : helm ? 11.6 : driving ? 7.6 : swim ? 4.6 : 3.41;
     const lookY = p.y + (ride ? 1.65 : swim ? 1.71 : 1.3);
     const angle = clamp(v.pitch + (ride ? 0.171 : 0), -0.21, 1.1);
     aim.set(p.x + cs * shoulder, lookY, p.z + sn * shoulder);
@@ -342,11 +364,9 @@ export function createView(
     const offset = shoulder * (1 - clamp(boom / 2, 0, 1));
     aim.x -= cs * offset;
     aim.z -= sn * offset;
-    eye.set(
-      aim.x - sn * boom,
-      Math.max(len < 2.5 && !swim ? aim.y + 0.85 : 0.36, aim.y + Math.tan(angle) * boom),
-      aim.z + cs * boom,
-    );
+    // Lift both ends of the camera boom near walls so collisions don't tilt the sight.
+    if (!swim) aim.y += 0.72 * clamp((2.5 - boom) / 1.8, 0, 1);
+    eye.set(aim.x - sn * boom, Math.max(0.36, aim.y + Math.tan(angle) * boom), aim.z + cs * boom);
     camera.position.copy(eye);
     camera.lookAt(aim);
     const fov = (wide ? 53 : 66) + (reduced ? 0 : speed * 0.47);
@@ -354,17 +374,18 @@ export function createView(
       camera.fov += (fov - camera.fov) * Math.min(1, dt * 6);
       camera.updateProjectionMatrix();
     }
-    dome.position.copy(eye);
-    sun.position.set(p.x + 33, 39, p.z + 15);
-    sun.target.position.set(p.x, 0, p.z);
-    water.update(t, b, eye, tier);
-    renderer.render(scene, camera);
+    camera.updateMatrixWorld();
+    sight.setFromCamera(crosshair.set(0, 1 - 2 * sightHeight(p.mode)), camera);
+    return sight.ray;
   }
+  // Include mouse motion received since the last frame, without advancing camera smoothing twice.
+  v.sight = () => cameraRay(0);
   return {
     quality,
     frame,
     trace,
     dispose() {
+      v.sight = null;
       observer.disconnect();
       sun.shadow.dispose();
       disposeGeometry(scene);
