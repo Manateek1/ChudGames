@@ -44,7 +44,7 @@ export function Hud({ game, showFps }: { game: Session; showFps: boolean }) {
       aria-label={label}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
-        game.buttons.add(key);
+        game.hold(key);
       }}
       onLostPointerCapture={() => game.buttons.delete(key)}
     >
@@ -105,7 +105,7 @@ export function Hud({ game, showFps }: { game: Session; showFps: boolean }) {
                   <i style={{ width: (rival.hp / ships[foe].hp) * 100 + "%" }} />
                 </div>
               ) : (
-                <span> · Crew exposed</span>
+                <span className="ps-exposed"> · Crew exposed</span>
               )}
             </div>
           )}

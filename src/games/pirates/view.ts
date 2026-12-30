@@ -257,7 +257,7 @@ export function createView(
       Math.asin(ray.direction.y) + kick,
       reduced ? 0 : t,
     );
-    cargo.visible = p.cargo.length > 0 && hero.root.visible && !aiming && !helm;
+    cargo.visible = p.cargo.length > 0 && hero.root.visible && !aiming && !helm && !swim && !v.climb;
     if (cargo.visible) {
       const pos = along(p, p.yaw, -0.29);
       cargo.position.set(pos.x, p.y + 0.79, pos.z);
@@ -352,9 +352,10 @@ export function createView(
     const wide = width > height,
       ride = helm || air || driving;
     const shoulder = ride ? 0 : Math.min(wide ? 1.08 : 0.34, (width / height) * 0.64);
-    const desired = air ? 15 : helm ? 11.6 : driving ? 7.6 : swim ? 4.6 : 3.41;
-    const lookY = p.y + (ride ? 1.65 : swim ? 1.71 : 1.3);
-    const angle = clamp(v.pitch + (ride ? 0.171 : 0), -0.21, 1.1);
+    const desired = air ? 15 : helm ? 11.6 : driving ? 7.6 : swim || p.deck === -1 ? 4.6 : 3.41;
+    const onSkiff = p.mode === "foot" && p.deck === -1;
+    const lookY = p.y + (air ? 4.95 : ride ? 1.65 : swim ? 1.71 : onSkiff ? 1.94 : 1.3);
+    const angle = clamp(v.pitch + (air ? 0.41 : ride ? 0.171 : 0), -0.21, 1.1);
     aim.set(p.x + cs * shoulder, lookY, p.z + sn * shoulder);
     let len = desired;
     if (!air)
@@ -367,6 +368,7 @@ export function createView(
           );
         if (
           parked ||
+          (distance(s.air, point) < 3 && Math.abs(local(s.air, point).x) < 1.5) ||
           solid(point, 0.21) ||
           s.ships.some((a, j) => {
             if (a.respawn || distance(a, point) > 21) return false;
@@ -397,6 +399,7 @@ export function createView(
       len = Math.min(2.3, desired);
       aim.y += 0.23;
     }
+    if (air) boom = desired;
     boom = Math.min(len, boom + (len - boom) * (1 - Math.exp(-dt * 8)));
     const offset = shoulder * (1 - clamp(boom / 2, 0, 1));
     aim.x -= cs * offset;

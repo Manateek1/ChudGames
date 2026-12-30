@@ -182,6 +182,36 @@ export const outfits = [
   { name: "Midnight", shirt: 0x202c41, cloth: 0xd6a450, pants: 0x2d3842 },
 ];
 export const placesReached = [...locations.map((l) => l.name), "First landfall"];
+// Local footprints of the bridge and containers in transport.freighter.
+// All three checks (movement, guard fire and player fire) use the same cover.
+const cover = ships.map(({ w, d, type }) => [
+  { x: 0, z: d * 0.28, w: w * 0.72, d: d * 0.23 },
+  ...(type === "yacht"
+    ? []
+    : [-1, 1].map((sign) => ({
+        x: sign * w * 0.23,
+        z: -d * 0.21,
+        w: w * 0.26,
+        d: d * 0.24,
+      }))),
+]);
+export function deckBlocked(id: number, pos: Point) {
+  return cover[id].some((box) => inside(pos, box, 0.16));
+}
+export function clearDeck(id: number, from: Point, to: Point) {
+  const steps = Math.ceil(distance(from, to) / 0.25);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    if (
+      cover[id].some((box) =>
+        inside({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t }, box),
+      )
+    )
+      return false;
+  }
+  return true;
+}
+
 export function pointOnDeck(p: Pose, q: Point, shape: { w: number; d: number }, margin = 0) {
   const t = local(p, q);
   return Math.abs(t.x) <= shape.w / 2 + margin && Math.abs(t.z) <= shape.d / 2 + margin;
