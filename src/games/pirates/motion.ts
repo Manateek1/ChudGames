@@ -186,3 +186,25 @@ export class RunningPose {
     this.spread = flight * (0.52 - 0.37 * m.takeoff) * drive + 0.18 * impact;
   }
 }
+
+// Swimming pivots around the shoulders at the waterline. Cycle the crawl
+// from travel, so pushing against a hull settles into a tread.
+export class SwimMotion {
+  yaw = 0;
+  stroke = 0;
+  effort = 0;
+
+  advance(dt: number, dx: number, dz: number, facing: number, aiming: boolean) {
+    const distance = Math.hypot(dx, dz);
+    const moving = distance > dt * 0.06 && !aiming;
+    const direction = moving ? Math.atan2(dx, -dz) : facing;
+    this.yaw = aiming ? facing : wrap(this.yaw + clamp(wrap(direction - this.yaw), -dt * 12, dt * 12));
+    this.effort = mix(
+      this.effort,
+      moving ? unit(distance / (dt * 2.6)) : 0,
+      1 - Math.exp(-dt * (aiming ? 24 : 11)),
+    );
+    if (moving) this.stroke = (this.stroke + (distance * tau) / 3.65) % tau;
+    if (!moving && this.effort < 0.005) this.effort = 0;
+  }
+}

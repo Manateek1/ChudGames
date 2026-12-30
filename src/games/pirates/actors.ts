@@ -1,7 +1,7 @@
 import * as T from "three";
 import { Model, ink, steel, type Materials } from "./geometry";
 import { outfits } from "./world";
-import { hipHeight, thigh, shin, type RunningPose } from "./motion";
+import { hipHeight, thigh, shin, type RunningPose, type SwimMotion } from "./motion";
 
 type Ring = [number, number, number];
 // Elliptical cross-sections for the shirt, trousers and sleeves. Joint pivots
@@ -275,22 +275,23 @@ export function actor(paint: Materials, outfit: number, role: "captain" | "crew"
   m.box(0x393f41, 0, -0.551, -0.18, 0.081, 0.088, 0.24);
   m.box(ink, 0, -0.714, -0.3, 0.067, 0.21, 0.106, "plain", -0.21);
   const gun = m.finish(paint);
-  gun.rotation.x = -1.5;
-  gun.position.set(0, -0.58, -0.62);
-  gun.position.y += 0.292;
+  gun.rotation.x = -1.65;
+  gun.position.set(0, -0.38, -0.7);
   elbows[1].add(gun);
   const animate = (
     pose?: RunningPose,
     aim = false,
     elevation = 0,
     time = 0,
-    activity: "foot" | "swim" | "helm" | "climb" = "foot",
+    activity: "foot" | "helm" | "climb" = "foot",
+    swim?: SwimMotion,
   ) => {
-    const swim = activity === "swim",
-      helm = activity === "helm",
+    const helm = activity === "helm",
       climb = activity === "climb";
-    const phase = time * 3.8;
-    const swing = pose?.swing ?? (swim ? Math.sin(phase) * 0.72 : 0);
+    const phase = swim?.stroke ?? 0;
+    const crawl = swim?.effort ?? 0;
+    const tread = time * 3.6;
+    const swing = pose?.swing ?? Math.sin(phase) * crawl;
     const breath = Math.sin(time * 2.7);
     const stride = pose?.stride ?? 0;
     gun.visible = aim;
@@ -298,15 +299,25 @@ export function actor(paint: Materials, outfit: number, role: "captain" | "crew"
       tails.rotation.x = -0.067 - 0.052 * Math.sin(4.3 * time) - 0.21 * stride - (helm ? 0.18 : 0);
       tails.rotation.z = 0.059 * Math.sin(3.5 * time) + 0.074 * swing;
     }
-    root.rotation.x = swim ? -1.14 : 0;
+    // Tilt in the direction of travel and pivot at the shoulders. The head
+    // stays above the swell while the legs trail behind in either direction.
+    const tilt = swim ? -0.13 - 1.13 * crawl : 0;
+    root.rotation.set(tilt, root.rotation.y, 0, "YXZ");
+    if (swim) {
+      const back = -1.4 * Math.sin(tilt);
+      root.position.x += Math.sin(root.rotation.y) * back;
+      root.position.z += Math.cos(root.rotation.y) * back;
+      root.position.y += 1.14 - 1.4 * Math.cos(tilt) + (aim ? 0.11 : 0.035 + 0.025 * Math.sin(tread));
+    }
     const lean = pose?.lean ?? (helm ? -0.04 : 0);
     const sway = pose?.sway ?? 0;
     const twist = aim ? 0 : swing * (pose ? 0.225 : 0.12);
     const pelvis = pose?.pelvis ?? hipHeight;
     waist.position.set(-sway, pelvis + 0.003 * breath, 0);
-    waist.rotation.set(lean, twist, sway, "YXZ");
+    const roll = sway + (swim && !aim ? 0.3 * swing : 0);
+    waist.rotation.set(lean, twist, roll, "YXZ");
     // Stabilize the gaze as the shoulders swing around the hips.
-    if (neck) neck.rotation.set(-0.8 * lean, -twist, -sway);
+    if (neck) neck.rotation.set(-0.8 * lean - 0.8 * tilt, -twist, -roll);
     for (let j = 0; j < 2; j++) {
       const sign = j === 0 ? -1 : 1;
       const leg = pose?.legs[j];
@@ -315,27 +326,38 @@ export function actor(paint: Materials, outfit: number, role: "captain" | "crew"
         legs[j].rotation.set(leg.hip, 0, leg.roll + sign * 0.06 * (1 - stride), "ZXY");
         knees[j].rotation.x = leg.knee;
         ankles[j].rotation.x = leg.ankle;
+      } else if (swim) {
+        const kick = sign * ((1 - crawl) * Math.sin(tread) + crawl * Math.sin(phase * 3));
+        legs[j].rotation.set(0.48 - 0.37 * crawl + 0.3 * kick, 0, sign * (0.33 - 0.26 * crawl));
+        knees[j].rotation.x = -0.83 + 0.6 * crawl - 0.23 * kick;
+        ankles[j].rotation.x = -0.55 - 0.45 * crawl;
       } else {
-        legs[j].rotation.set(sign * swing * 0.56 + (climb ? 0.54 : 0.06), 0, sign * 0.08);
-        knees[j].rotation.x = climb
-          ? -0.54
-          : swim
-            ? -0.06 - Math.max(0, Math.cos(phase) * sign) * 0.46
-            : -0.06;
+        legs[j].rotation.set(climb ? 0.54 : 0.06, 0, sign * 0.08);
+        knees[j].rotation.x = climb ? -0.54 : -0.06;
         if (ankles[j]) ankles[j].rotation.x = 0;
       }
       let arm = -0.088 - 0.017 * breath,
         bend = 0.17,
         spread = 0.137;
-      if (swim) {
-        arm = phase + Math.PI * j;
-        bend = 0.38;
+      if (swim && !aim) {
+        // Alternate an underwater pull and a high-elbow recovery. Scull
+        // out to the side when stationary instead of windmilling in place.
+        const stroke = phase + Math.PI * j;
+        const recovery = Math.max(0, -Math.sin(stroke));
+        const scull = 0.35 + 0.4 * Math.sin(tread + j * 0.35);
+        bend = 0.78 + (0.16 + 0.62 * Math.abs(Math.sin(stroke)) + 0.47 * recovery - 0.78) * crawl;
+        const pull = Math.PI / 2 - stroke - tilt - 0.38 * bend;
+        arm = Math.atan2(
+          (1 - crawl) * Math.sin(scull) + crawl * Math.sin(pull),
+          (1 - crawl) * Math.cos(scull) + crawl * Math.cos(pull),
+        );
+        spread = (1 - crawl) * (0.88 + 0.18 * Math.cos(tread)) + crawl * (0.16 + recovery * 0.72);
       } else if (climb) {
         arm = 2.39;
         bend = 0.48;
       } else if (aim) {
         bend = 0.11;
-        arm = 1.51 + elevation - bend - lean;
+        arm = 1.65 + elevation - bend - lean - tilt;
         spread = -0.21;
       } else if (helm) {
         arm = 0.65;
@@ -346,6 +368,7 @@ export function actor(paint: Materials, outfit: number, role: "captain" | "crew"
         bend = pose.bend + 0.25 * sign * swing;
         spread += pose.spread;
       }
+      arms[j].position.y = aim ? 1.456 : 1.408;
       elbows[j].rotation.x = bend;
       arms[j].rotation.set(arm, aim ? sign * 0.23 : 0, sign * spread);
     }

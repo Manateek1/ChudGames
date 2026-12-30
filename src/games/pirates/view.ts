@@ -248,7 +248,7 @@ export function createView(
       scene.add(hero.root);
     }
     const walking = p.mode === "foot" && !v.climb;
-    const aiming = walking && (firing || t - v.lastShot < 0.58);
+    const aiming = v.aiming || (walking && !v.friendly && (firing || t - v.lastShot < 0.58));
     if (walking) pose.sample(v.motion, v.jumpSpeed, reduced, aiming ? v.motion.yaw - v.heading : 0);
     hero.root.visible = !(driving || air);
     let floor = p.y;
@@ -263,16 +263,18 @@ export function createView(
     shadow.visible = hero.root.visible && !swim && !v.climb && floor > 0 && floor <= p.y + 0.1;
     shadow.position.set(p.x, floor + 0.058, p.z);
     shadow.scale.setScalar(1 - 0.29 * clamp(p.y - floor, 0, 1.3));
-    place(hero.root, p, swim ? p.y + 0.73 : p.y);
+    place(hero.root, p, p.y);
     if (aiming) hero.root.rotation.y = -v.heading;
     else if (walking) hero.root.rotation.y = -v.motion.yaw;
+    else if (swim) hero.root.rotation.y = -v.swimming.yaw;
     const kick = reduced ? 0 : Math.max(0, 0.075 - (t - v.lastShot) * 0.7);
     hero.animate(
       walking ? pose : undefined,
       aiming,
       Math.asin(ray.direction.y) + kick,
       reduced && !swim ? 0 : t,
-      swim ? "swim" : helm ? "helm" : v.climb ? "climb" : "foot",
+      helm ? "helm" : v.climb ? "climb" : "foot",
+      swim ? v.swimming : undefined,
     );
     cargo.visible = p.cargo.length > 0 && hero.root.visible && !aiming && !helm && !swim && !v.climb;
     if (cargo.visible) {
@@ -357,7 +359,7 @@ export function createView(
     dome.position.copy(camera.position);
     sun.position.set(p.x + sunDirection.x * 53, 25, p.z + sunDirection.z * 53);
     sun.target.position.set(p.x, 0, p.z);
-    water.update(t, s, camera.position, tier, reduced);
+    water.update(t, s, camera.position, tier, reduced, v.swimming);
     mirror.render(renderer, scene, camera, tier);
     renderer.render(scene, camera);
   }

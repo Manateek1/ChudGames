@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Empire } from "./empire";
+import type { SwimMotion } from "./motion";
 import { skyGLSL, type atmosphere } from "./atmosphere";
 import { swells } from "./swell";
 import { ships, islands, distance } from "./world";
@@ -116,6 +117,8 @@ export function ocean(
     waves: { value: swells.map((w) => new T.Vector4(...w)) },
     detail: { value: 2 },
     stern: { value: new T.Vector4() },
+    swimmer: { value: new T.Vector4() },
+    crawl: { value: -1 },
     coast: { value: islands.map((a) => new T.Vector3(a.x, a.z, a.r)) },
     hulls: { value: [new T.Vector4(), new T.Vector4()] },
     spans: { value: [new T.Vector2(), new T.Vector2()] },
@@ -150,6 +153,8 @@ export function ocean(
       uniform float detail;
       uniform sampler2D wind;
       uniform vec4 stern;
+      uniform vec4 swimmer;
+      uniform float crawl;
       uniform vec4 hulls[2];
       uniform vec2 spans[2];
       uniform sampler2D reflected;
@@ -211,6 +216,20 @@ export function ocean(
           contact=min(contact,side);
           foam+=.75*(1.-smoothstep(.1,1.4,side));
         }
+        if(crawl>=0.){
+          vec2 off=p-swimmer.xy;
+          float radius=length(off);
+          if(radius<3.){
+            float aft=-dot(off,swimmer.zw);
+            float side=abs(dot(off,vec2(-swimmer.w,swimmer.z)));
+            float trail=abs(side-.26-.19*aft+.19*ripples.x);
+            float wash=crawl*smoothstep(-.25,.28,aft)*(1.-smoothstep(.25,2.05,aft));
+            foam+=.31*wash*(1.-smoothstep(.015,.19,trail));
+            foam+=(.22+.12*crawl)*(1.-smoothstep(.025,.18,abs(radius-.37+.4*ripples.y)));
+            col+=vec3(.012,.062,.057)*wash*(1.-smoothstep(.12,.76,side));
+            col*=.65+.35*smoothstep(.14,.52,radius);
+          }
+        }
         col*=.29+.71*smoothstep(-.5,2.1,contact);
         foam+=1.-smoothstep(.04,1.62,depth.x+pos.y);
         foam+=.74*smoothstep(.50,.92,pos.y+b.z*.16);
@@ -231,12 +250,16 @@ export function ocean(
   mesh.add(spray);
   return {
     mesh,
-    update(t: number, s: Empire, eye: T.Vector3, tier: number, reduced: boolean) {
+    update(t: number, s: Empire, eye: T.Vector3, tier: number, reduced: boolean, swim: SwimMotion) {
       mesh.position.set(eye.x, 0, eye.z);
       const b = s.boat;
       spray.visible = !reduced && tier > 0 && b.speed > 2 && distance(b, eye) < 48;
       light.time.value = t;
       uniforms.detail.value = tier;
+      uniforms.crawl.value = s.player.mode === "swim" ? swim.effort : -1;
+      if (s.player.mode === "swim") {
+        uniforms.swimmer.value.set(s.player.x, s.player.z, Math.sin(swim.yaw), -Math.cos(swim.yaw));
+      }
       uniforms.stern.value.set(b.x, b.z, b.yaw, Math.abs(b.speed));
       let first = -1,
         second = -1,

@@ -474,9 +474,11 @@ export function Menus({ game, props, quit }: { game: Session; props: GameCompone
               </p>
               <h3>Board and trade</h3>
               <p>
-                Aim the crosshair and {game.touch ? "hold the fire button" : "hold left click or F"} to shoot.
-                {!game.touch && " Press Esc to pause and release the cursor."}
-                Disable the ship and clear its guards. Pull alongside and board, or jump and catch a ladder.{" "}
+                {game.touch
+                  ? "Hold Aim for a closer shoulder view. Use Fire to shoot."
+                  : "Hold right click for a closer shoulder view. Fire with left click or F. Esc pauses and releases the cursor."}{" "}
+                In the water, hold aim to tread water and shoot. Release to swim freely. Disable the ship and
+                clear its guards. Pull alongside and board, or jump and catch a ladder.{" "}
                 {game.touch ? "Hold the wrench" : "Hold R"} to repair.
               </p>
               <p>

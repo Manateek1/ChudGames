@@ -85,7 +85,7 @@ export class Session {
       c = this.controls;
     let stick = 0,
       strafe = 0,
-      pressed = false,
+      mouseButtons = 0,
       drag: number | null = null,
       moved = 0,
       x = 0,
@@ -135,13 +135,16 @@ export class Session {
       if (v.panel || drag !== null || (!looking() && e.target !== canvas)) return;
       if (e.movementX || e.movementY) v.look(e.movementX * 0.003, e.movementY * 0.0027);
     };
-    const fire = (e: MouseEvent) => {
+    const mouseDown = (e: MouseEvent) => {
       if (v.panel || (e.button !== 0 && e.button !== 2)) return;
-      pressed = this.tapFire = true;
+      if (e.button === 0) {
+        mouseButtons |= 1;
+        this.tapFire = true;
+      } else mouseButtons |= 2;
       if (!looking()) canvas.requestPointerLock?.()?.catch(() => {});
     };
     const release = (e: MouseEvent) => {
-      pressed = !!(e.buttons & 3);
+      mouseButtons &= e.buttons;
     };
     const begin = (e: PointerEvent) => {
       if (e.pointerType === "mouse" || v.panel || drag !== null) return;
@@ -185,7 +188,8 @@ export class Session {
     };
     this.releaseInput = () => {
       stop();
-      pressed = this.tapFire = false;
+      mouseButtons = 0;
+      this.tapFire = v.aiming = false;
       drag = null;
       keys.clear();
       Object.assign(c, neutral);
@@ -214,7 +218,7 @@ export class Session {
     document.addEventListener("visibilitychange", hide, options);
     document.addEventListener("pointerlockchange", lockChanged, options);
     document.addEventListener("mousemove", look, options);
-    canvas.addEventListener("mousedown", fire, options);
+    canvas.addEventListener("mousedown", mouseDown, options);
     window.addEventListener("mouseup", release, options);
     canvas.addEventListener("pointerdown", begin, options);
     canvas.addEventListener("pointermove", move, options);
@@ -253,7 +257,8 @@ export class Session {
         c.side = strafe + Number(keys.has("KeyD")) - Number(keys.has("KeyA"));
         c.look = Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft"));
         c.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || keys.has("run");
-        c.fire = pressed || this.tapFire || keys.has("KeyF");
+        c.aim = !!(mouseButtons & 2) || keys.has("aim");
+        c.fire = !!(mouseButtons & 1) || this.tapFire || keys.has("KeyF");
         c.repair = keys.has("KeyR");
       }
       while (acc >= tick) {

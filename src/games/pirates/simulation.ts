@@ -1,6 +1,6 @@
 import { Ray } from "three";
 import { seaHeight } from "./swell";
-import { Motion, gravity, launchSpeed } from "./motion";
+import { Motion, SwimMotion, gravity, launchSpeed } from "./motion";
 import { aimShot, exposedGuard, guardOffset, livingGuards } from "./aim";
 import { atCounter, blockedByCar, canDrive, landingSpot } from "./traffic";
 import { berth, navigate } from "./fleet";
@@ -70,6 +70,7 @@ export type Controls = {
   forward: number;
   side: number;
   run: boolean;
+  aim: boolean;
   fire: boolean;
   jump: boolean;
   look: number;
@@ -79,6 +80,7 @@ export const neutral: Controls = {
   forward: 0,
   side: 0,
   run: false,
+  aim: false,
   fire: false,
   jump: false,
   look: 0,
@@ -121,13 +123,15 @@ export class Voyage {
   shop = 1;
   chosen = -1;
   target: Point | null = null;
-  // Negative deck ids distinguish shore/air (-2) and the player's boat (-1).
+  // A held button is transient, including when a voyage is saved mid-aim.
+  aiming = false;
   lastShot = -100;
   lastStrike = -100;
   sight: (() => Ray) | null = null;
   lastHit = -100;
   private respawnUntil = 0;
   readonly motion = new Motion();
+  readonly swimming = new SwimMotion();
   lastRepair = -100;
   lastCrewShot = 0;
   lastPatrol = 0;
@@ -146,6 +150,7 @@ export class Voyage {
     this.s = save;
     this.heading = save.player.yaw;
     this.motion.stop(save.player.yaw);
+    this.swimming.yaw = save.player.yaw;
     this.lastLevel = level(save);
     const trip = save.passage;
     if (trip) {
@@ -222,6 +227,7 @@ export class Voyage {
     s.stars = 0;
     this.heading = s.player.yaw;
     this.motion.stop(s.player.yaw);
+    this.aiming = false;
     this.pitch = 0.17;
     this.freeLook = 0;
     this.drift = { x: 0, z: 0 };
@@ -602,9 +608,11 @@ export class Voyage {
     }
     const swim = p.mode === "swim";
     const moving = c.side || c.forward;
-    const sprint = moving && c.run && p.stamina > 0;
+    const treading = swim && c.aim;
+    const sprint = moving && !treading && c.run && p.stamina > 0;
     p.stamina = clamp(p.stamina + (sprint ? -24 / (1 + s.ranks[0] * 0.15) : 18) * dt, 0, 100);
-    const speed = ((swim ? 3.25 : 4.8) * (sprint ? 1.68 : 1)) / (1 + 0.06 * p.cargo.length);
+    const pace = treading ? 1.35 : swim ? 3.25 : 4.8;
+    const speed = (pace * (sprint ? 1.68 : 1)) / (1 + 0.06 * p.cargo.length);
     const v = Math.min(1, Math.hypot(c.side, c.forward)) * speed * dt;
     if (moving) {
       p.yaw = this.heading + Math.atan2(c.side, c.forward);
@@ -649,7 +657,6 @@ export class Voyage {
       if (this.jumpSpeed > 0 || this.jumpLock > 0) return;
     }
     if (swim) {
-      p.y = seaHeight(p.x, p.z, s.time) - 1.14;
       // Swim against a hull to climb; never tunnel underneath a deck.
       if (
         onLand(p) ||
@@ -657,6 +664,7 @@ export class Voyage {
         s.ships.some((a, i) => !a.respawn && pointOnDeck(a, p, ships[i]))
       )
         Object.assign(p, old);
+      p.y = seaHeight(p.x, p.z, s.time) - 1.14;
       return;
     }
     for (let i = -1; i < s.ships.length; i++) {
@@ -681,7 +689,7 @@ export class Voyage {
     this.drift = { x: 0, z: 0 };
     p.mode = "swim";
     p.deck = -2;
-    p.y = -1.12;
+    p.y = seaHeight(p.x, p.z, s.time) - 1.14;
     this.say(s.team ? "Your crew is coming alongside" : "Swim to the boat or pier to climb up");
   }
 
@@ -824,7 +832,7 @@ export class Voyage {
       }
       if (gap >= 29 && a.reload < 0.65) a.reload = 0.65;
     }
-    if (!this.friendly && p.mode !== "swim" && !this.climb) {
+    if (!this.friendly && (p.mode !== "swim" || this.aiming) && !this.climb) {
       const aboard = p.mode === "helm" || p.mode === "air";
       if (c.fire && s.time - this.lastShot >= (aboard ? 0.38 : s.rifle ? 0.16 : 0.32)) {
         this.lastShot = s.time;
@@ -908,6 +916,14 @@ export class Voyage {
       boarding = !!this.climb,
       drift = this.drift;
     this.travel(dt, c);
+    this.aiming = c.aim && !this.climb && !this.friendly && (p.mode === "foot" || p.mode === "swim");
+    if (this.aiming && !c.forward && !c.side) p.yaw = this.heading;
+    if (p.mode === "swim") {
+      this.swimming.advance(dt, p.x - fromX, p.z - fromZ, this.aiming ? this.heading : p.yaw, this.aiming);
+    } else {
+      this.swimming.yaw = p.yaw;
+      this.swimming.effort = 0;
+    }
     if (p.mode !== "foot" || boarding) this.motion.stop(p.yaw);
     else {
       // setDeck clears drift on contact. Keep the final airborne movement

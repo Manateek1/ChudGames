@@ -5,6 +5,7 @@ import {
   Lightning,
   Pause,
   Crosshair,
+  MagnifyingGlassPlus,
   ArrowFatUp,
   Wrench,
   PersonSimpleRun,
@@ -109,7 +110,7 @@ export function Hud({ game, showFps }: { game: Session; showFps: boolean }) {
               )}
             </div>
           )}
-          {!v.friendly && !v.climb && p.mode !== "swim" && (
+          {!v.friendly && !v.climb && (p.mode !== "swim" || v.aiming) && (
             <svg
               className="ps-reticle"
               viewBox="0 0 32 32"
@@ -165,6 +166,7 @@ export function Hud({ game, showFps }: { game: Session; showFps: boolean }) {
               <button aria-label="Jump" onPointerDown={() => game.jump()}>
                 <ArrowFatUp />
               </button>
+              {(p.mode === "foot" || p.mode === "swim") && hold("aim", "Aim", <MagnifyingGlassPlus />)}
               {hold("KeyF", "Fire", <Crosshair />)}
             </div>
           )}
