@@ -297,7 +297,7 @@ export class Session {
       }
       v.events.length = 0;
       if (!painted || !pauseWorld || lastPanel !== v.panel || ms - draw >= 210) {
-        view.frame(dt, Math.min(1.3, Math.hypot(c.side, c.forward) * (c.run ? 1.3 : 0.9)), c.fire);
+        view.frame(dt, c.fire);
         painted = true;
       }
       if (ms - draw > (pauseWorld ? 210 : 82) || v.panel !== lastPanel) {

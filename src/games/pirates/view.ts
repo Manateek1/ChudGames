@@ -1,6 +1,7 @@
 import * as T from "three";
 import { guardOffset, livingGuards, sightHeight } from "./aim";
 import { actor } from "./actors";
+import { Motion, RunningPose, launchSpeed } from "./motion";
 import { materials, Model, crate, disposeGeometry } from "./geometry";
 import { harbor } from "./harbor";
 import { ocean } from "./ocean";
@@ -10,7 +11,19 @@ import { attitude } from "./swell";
 import { ensign, speedboat, freighter, helicopter, sedan } from "./transport";
 import { Fidelity } from "./quality";
 import { deckHeight, type Voyage, type Event } from "./simulation";
-import { clamp, locations, distance, solid, ships, local, along, type Pose } from "./world";
+import {
+  clamp,
+  onLand,
+  pointOnDeck,
+  skiff,
+  locations,
+  distance,
+  solid,
+  ships,
+  local,
+  along,
+  type Pose,
+} from "./world";
 import type { Quality } from "./empire";
 
 const cityRange = [112, 152, 196, 260];
@@ -98,7 +111,7 @@ export function createView(
     boat.add(box);
     return box;
   });
-  const sailors = Array.from({ length: 4 }, (_, i) => actor(paint, i, false, i).root);
+  const sailors = Array.from({ length: 4 }, (_, i) => actor(paint, i, "crew", i).root);
   const crew = sailors.map((man, i) => {
     const hand = man.clone();
     hand.position.set(i % 2 ? 1.24 : -1.24, 0, i < 2 ? 1.3 : 3.17);
@@ -144,12 +157,12 @@ export function createView(
   shadow.rotation.x = -Math.PI / 2;
   scene.add(shadow);
   const enemies = s.enemies.map((e, i) => {
-    const man = actor(paint, e.kind === "police" ? 3 : 2, false, i);
+    const man = actor(paint, e.kind === "police" ? 3 : 2, "rival", i);
     scene.add(man.root);
-    return man;
+    return { ...man, motion: new Motion(), lastSeen: -1 };
   });
   let outfit = s.outfit;
-  let hero = actor(paint, outfit, true);
+  let hero = actor(paint, outfit, "captain");
   scene.add(hero.root, cargo);
   const laser = new T.BoxGeometry(0.029, 0.029, 1);
   const red = new T.MeshBasicMaterial({ color: 0xff6134 }),
@@ -179,8 +192,8 @@ export function createView(
   let tier = -1,
     width = 0,
     height = 0,
-    boom = 3.8,
-    phase = 0;
+    boom = 3.8;
+  const pose = new RunningPose();
   function resize() {
     width = Math.max(1, canvas.clientWidth);
     height = Math.max(1, canvas.clientHeight);
@@ -218,7 +231,7 @@ export function createView(
   };
   const eye = new T.Vector3(),
     aim = new T.Vector3();
-  function frame(dt: number, movement: number, firing: boolean) {
+  function frame(dt: number, firing: boolean) {
     if (tier !== quality.tier) resize();
     if (!warmed) {
       renderer.compile(scene, camera);
@@ -236,32 +249,41 @@ export function createView(
       scene.remove(hero.root);
       disposeGeometry(hero.root);
       outfit = s.outfit;
-      hero = actor(paint, outfit, true);
+      hero = actor(paint, outfit, "captain");
       scene.add(hero.root);
     }
-    if (!v.panel) phase += dt * movement * 10;
-    const aiming = !helm && !swim && (firing || t - v.lastShot < 0.58);
+    const walking = p.mode === "foot" && !v.climb;
+    const aiming = walking && (firing || t - v.lastShot < 0.58);
+    if (walking) pose.sample(v.motion, v.jumpSpeed, reduced, aiming ? v.motion.yaw - v.heading : 0);
     hero.root.visible = !(driving || air);
-    shadow.visible = hero.root.visible && !swim && !v.climb && !v.jumpSpeed;
-    shadow.position.set(p.x, p.y + 0.058, p.z);
+    let floor = p.y;
+    if (v.jumpSpeed) {
+      floor = onLand(p) ? 1 : 0;
+      if (pointOnDeck(b, p, skiff)) floor = deckHeight(b, -1, t);
+      for (let i = 0; i < s.ships.length; i++) {
+        const ship = s.ships[i];
+        if (!ship.respawn && pointOnDeck(ship, p, ships[i])) floor = deckHeight(ship, i, t);
+      }
+    }
+    shadow.visible = hero.root.visible && !swim && !v.climb && floor > 0 && floor <= p.y + 0.1;
+    shadow.position.set(p.x, floor + 0.058, p.z);
+    shadow.scale.setScalar(1 - 0.29 * clamp(p.y - floor, 0, 1.3));
     place(hero.root, p, swim ? p.y + 0.73 : p.y);
     if (aiming) hero.root.rotation.y = -v.heading;
+    else if (walking) hero.root.rotation.y = -v.motion.yaw;
     const kick = reduced ? 0 : Math.max(0, 0.075 - (t - v.lastShot) * 0.7);
     hero.animate(
-      phase,
-      movement,
+      walking ? pose : undefined,
       aiming,
-      helm,
-      swim,
-      !!v.climb,
       Math.asin(ray.direction.y) + kick,
-      reduced ? 0 : t,
+      reduced && !swim ? 0 : t,
+      swim ? "swim" : helm ? "helm" : v.climb ? "climb" : "foot",
     );
     cargo.visible = p.cargo.length > 0 && hero.root.visible && !aiming && !helm && !swim && !v.climb;
     if (cargo.visible) {
-      const pos = along(p, p.yaw, -0.29);
-      cargo.position.set(pos.x, p.y + 0.79, pos.z);
-      cargo.rotation.y = -p.yaw;
+      const pos = along(p, v.motion.yaw, -0.29);
+      cargo.position.set(pos.x, p.y + pose.pelvis - 0.1, pos.z);
+      cargo.rotation.y = -v.motion.yaw;
       cargo.scale.setScalar(0.66);
     }
     banner.update(reduced ? 0 : t);
@@ -319,8 +341,14 @@ export function createView(
         e = s.enemies[i];
       man.root.visible = e.hp > 0 && distance(e, p) < 60;
       if (man.root.visible) {
+        const elapsed = t - man.lastSeen,
+          prev = man.root.position;
+        if (elapsed > 0.2 || distance(e, prev) > 1) man.motion.stop(e.yaw);
+        else if (elapsed > 0) man.motion.advance(elapsed, e.x - prev.x, e.z - prev.z, 0);
+        man.lastSeen = t;
         place(man.root, e, 1);
-        man.animate(t * (e.wake ? 9 : 5) + i, e.wake ? 1 : 0.45, e.wake > 0, false, false, false);
+        pose.sample(man.motion, 0, reduced);
+        man.animate(pose, e.wake > 0);
       }
     }
     place(fly.root, s.air, air ? p.y : 1);
@@ -352,9 +380,12 @@ export function createView(
     const wide = width > height,
       ride = helm || air || driving;
     const shoulder = ride ? 0 : Math.min(wide ? 1.08 : 0.34, (width / height) * 0.64);
-    const desired = air ? 15 : helm ? 11.6 : driving ? 7.6 : swim || p.deck === -1 ? 4.6 : 3.41;
-    const onSkiff = p.mode === "foot" && p.deck === -1;
-    const lookY = p.y + (air ? 4.95 : ride ? 1.65 : swim ? 1.71 : onSkiff ? 1.94 : 1.3);
+    const onSkiff =
+      p.mode === "foot" && (p.deck === -1 || (v.jumpSpeed !== 0 && pointOnDeck(s.boat, p, skiff)));
+    const desired = air ? 15 : helm ? 11.6 : driving ? 7.6 : swim || onSkiff ? 4.6 : 3.41;
+    // Let the captain rise in frame, keeping the landing area visible.
+    const lift = v.jumpSpeed ? Math.max(0, 1 - (v.jumpSpeed / launchSpeed) ** 2) : 0;
+    const lookY = p.y + (air ? 4.95 : ride ? 1.65 : swim ? 1.71 : onSkiff ? 1.94 : 1.3) - 0.42 * lift;
     const angle = clamp(v.pitch + (air ? 0.41 : ride ? 0.171 : 0), -0.21, 1.1);
     aim.set(p.x + cs * shoulder, lookY, p.z + sn * shoulder);
     let len = desired;
