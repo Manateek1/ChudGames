@@ -1,6 +1,6 @@
 import * as T from "three";
 import { Model, cream, ink, steel, seaBlue, type Materials } from "./geometry";
-import { ships } from "./world";
+import { carColor, ships } from "./world";
 
 const red = 0x963923;
 // Deck height is the origin on each boat. Hull bands share a tapered bow.
@@ -310,7 +310,7 @@ export function freighter(paint: Materials, i: number) {
 }
 export function sedan(paint: Materials, i: number) {
   const m = new Model(),
-    c = [0xece6d1, 0x2d546b, 0x913831, 0xa7875c][i % 4];
+    c = carColor(i);
   m.shade(0, 0.032, 0, 3.96, 6.72);
   m.cushion(c, 0, 0.61, 0, 1.93, 0.69, 4.2, 0.165, 0, "enamel");
   m.box(c, 0, 1.02, -1.35, 1.86, 0.16, 1.56, "plain", -0.12);
