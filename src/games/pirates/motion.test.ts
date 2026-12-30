@@ -135,3 +135,41 @@ describe("jumping", () => {
     expect(v.events.filter((e) => e.kind === "step")).toHaveLength(3);
   });
 });
+
+describe("swimming", () => {
+  it("treads in place, swims in the direction of travel and stops stroking against a hull", () => {
+    const v = captain(),
+      p = v.s.player;
+    const b = v.s.boat;
+    Object.assign(p, { mode: "swim", x: b.x + 4, z: b.z });
+    v.heading = 0;
+    v.step(dt, neutral, 0);
+    expect(v.swimming.effort).toBe(0);
+    for (let i = 0; i < 26; i++) v.step(dt, { ...neutral, side: -1 }, 0);
+    expect(v.swimming.effort).toBeGreaterThan(0.95);
+    expect(v.swimming.yaw).toBeCloseTo(-Math.PI / 2);
+    for (let i = 0; i < 72; i++) v.step(dt, { ...neutral, side: -1 }, 0);
+    expect(v.swimming.effort).toBe(0);
+    expect(v.events).toEqual([]);
+  });
+
+  it("allows aimed fire in water and returns to a full stroke on release", () => {
+    const v = captain(),
+      p = v.s.player;
+    Object.assign(p, { mode: "swim", x: 14, z: 7 });
+    const forward = { ...neutral, forward: 1 };
+    v.step(dt, { ...forward, fire: true }, 0);
+    expect(v.events).toEqual([]);
+    for (let i = 0; i < 30; i++) v.step(dt, { ...forward, aim: true }, 0);
+    expect(v.aiming).toBe(true);
+    expect(v.swimming.effort).toBe(0);
+    expect(v.events).toEqual([]);
+    v.step(dt, { ...forward, aim: true, fire: true }, 0);
+    expect(v.events.map((e) => e.kind)).toEqual(["shoot"]);
+    const reload = new Voyage(v.checkpoint());
+    expect(reload.aiming).toBe(false);
+    for (let i = 0; i < 30; i++) v.step(dt, forward, 0);
+    expect(v.aiming).toBe(false);
+    expect(v.swimming.effort).toBeGreaterThan(0.98);
+  });
+});

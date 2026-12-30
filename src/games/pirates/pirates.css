@@ -553,6 +553,14 @@ body:has(.pirates) {
   aspect-ratio: 1;
   font-size: 23px;
 }
+.ps-combat button[aria-label="Aim"] {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 72px);
+}
+.ps-combat button[aria-label="Aim"]:active {
+  background: #087b72;
+}
 .ps-combat button:last-child {
   background: #af5d27db;
 }
@@ -958,10 +966,10 @@ body:has(.pirates) {
     max-width: 53%;
     min-height: 25px;
   }
-  .ps-hud[data-mode="foot"] .ps-notice {
+  .ps-hud:is([data-mode="foot"], [data-mode="swim"]) .ps-notice {
     top: 68px;
   }
-  .ps-hud[data-mode="foot"]:has(.ps-threat) .ps-notice {
+  .ps-hud:is([data-mode="foot"], [data-mode="swim"]):has(.ps-threat) .ps-notice {
     left: 60%;
     max-width: 34%;
   }
@@ -1037,7 +1045,7 @@ body:has(.pirates) {
   }
 }
 @media (max-width: 600px) and (min-height: 561px) {
-  .ps-hud[data-mode="foot"] .ps-notice {
+  .ps-hud:is([data-mode="foot"], [data-mode="swim"]) .ps-notice {
     top: 156px;
     left: 50%;
     transform: translateX(-50%);

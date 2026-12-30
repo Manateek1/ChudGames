@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { aimShot, sightHeight } from "./aim";
 import { createChaseCamera } from "./camera";
 import { enemy, start } from "./empire";
-import { Voyage } from "./simulation";
-import { distance, solid } from "./world";
+import { neutral, Voyage } from "./simulation";
+import { seaHeight } from "./swell";
+import { distance, pointOnDeck, skiff, solid } from "./world";
 
 function setup(aspect: number) {
   const s = start("Sagal");
@@ -84,5 +85,91 @@ describe("centered chase camera", () => {
     expect(distance(camera.position, p)).toBeGreaterThan(restricted);
     expect(distance(camera.position, p)).toBeLessThan(free);
     expect(project(1.8).x).toBeCloseTo(0);
+  });
+});
+
+describe("hold to aim", () => {
+  it.each([1470 / 779, 390 / 844])(
+    "zooms to the right shoulder and keeps the shot on target at aspect %s",
+    (aspect) => {
+      const { s, v, camera, cameraRay, project } = setup(aspect);
+      const start = camera.position.clone(),
+        normal = camera.fov;
+      // A forgiving hit can lie slightly off the ray, especially in portrait.
+      // Zoom should preserve the original line of sight at that depth.
+      const initial = cameraRay(0);
+      const depth = initial.origin.distanceTo(aimShot(s, initial, 32).to);
+      const underSight = initial.at(depth, new Vector3());
+      v.sight = () => cameraRay(0);
+      const dt = 1 / 60;
+      let prev = normal;
+      for (let i = 0; i < 15; i++) {
+        v.step(dt, { ...neutral, aim: true }, 0);
+        const ray = cameraRay(dt);
+        expect(camera.fov).toBeLessThanOrEqual(prev);
+        expect(ray.distanceToPoint(underSight)).toBeLessThan(0.001);
+        expect(aimShot(s, ray, 32).target).toBe(s.enemies[0]);
+        prev = camera.fov;
+      }
+      expect(v.events).toEqual([]);
+      expect(camera.fov).toBeLessThan(normal - 10);
+      expect(project(1.7).x).toBeLessThan(-0.2);
+      expect(distance(s.player, camera.position)).toBeLessThan(3);
+      v.step(dt, { ...neutral, aim: true, fire: true }, 0);
+      expect(s.enemies[0].hp).toBe(39);
+      v.step(dt, neutral, 0);
+      cameraRay(dt);
+      expect(camera.fov).toBeGreaterThan(prev);
+      expect(camera.fov).toBeLessThan(normal);
+      for (let i = 0; i < 15; i++) cameraRay(dt);
+      expect(camera.fov).toBeCloseTo(normal);
+      expect(camera.position.distanceTo(start)).toBeLessThan(0.001);
+      expect(project(1.7).x).toBeCloseTo(0);
+    },
+  );
+
+  it("cancels the shoulder view on pause and never zooms the helm", () => {
+    const { v, camera, cameraRay, project } = setup(16 / 9);
+    v.step(1 / 60, { ...neutral, aim: true }, 0);
+    cameraRay(0.3);
+    expect(project(1.7).x).toBeLessThan(-0.2);
+    v.panel = "Pause";
+    cameraRay(0.01);
+    expect(project(1.7).x).toBeCloseTo(0);
+    v.panel = null;
+    v.steer();
+    v.step(1 / 60, { ...neutral, aim: true }, 0);
+    cameraRay(1);
+    expect(v.aiming).toBe(false);
+    expect(camera.fov).toBeCloseTo(53);
+    expect(project(1.7).x).toBeCloseTo(0);
+  });
+
+  it("keeps the shoulder clear of a wall even at a steep pitch", () => {
+    const { s, v, camera, cameraRay } = setup(16 / 9);
+    s.player.x = -25.55;
+    v.pitch = 1.03;
+    v.step(1 / 60, { ...neutral, aim: true }, 0);
+    const ray = cameraRay(0.3);
+    expect(solid(camera.position, 0)).toBe(false);
+    expect(ray.direction.z).toBeGreaterThan(0);
+  });
+
+  it("keeps the swimmer's camera above a passing wave and outside the skiff", () => {
+    const { s, v, camera, cameraRay } = setup(16 / 9);
+    Object.assign(s.player, { mode: "swim", x: 74, z: 33 });
+    v.pitch = -0.21;
+    for (let i = 0; i < 100; i++) {
+      s.time = i * 0.3;
+      v.step(1 / 60, { ...neutral, aim: i % 35 < 18 }, 0);
+      cameraRay(1 / 30);
+      expect(camera.position.y).toBeGreaterThan(
+        seaHeight(camera.position.x, camera.position.z, s.time) + 0.3,
+      );
+    }
+    Object.assign(s.player, { x: s.boat.x, z: s.boat.z + 4.6 });
+    v.step(1 / 60, { ...neutral, aim: true }, 0);
+    cameraRay(0.3);
+    expect(pointOnDeck(s.boat, camera.position, skiff)).toBe(false);
   });
 });
