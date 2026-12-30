@@ -1,5 +1,6 @@
 import { Ray } from "three";
 import { seaHeight } from "./swell";
+import { Motion, gravity, launchSpeed } from "./motion";
 import { aimShot, exposedGuard, guardOffset, livingGuards } from "./aim";
 import { atCounter, blockedByCar, canDrive, landingSpot } from "./traffic";
 import { berth, navigate } from "./fleet";
@@ -126,7 +127,7 @@ export class Voyage {
   sight: (() => Ray) | null = null;
   lastHit = -100;
   private respawnUntil = 0;
-  lastStep = 0;
+  readonly motion = new Motion();
   lastRepair = -100;
   lastCrewShot = 0;
   lastPatrol = 0;
@@ -144,6 +145,7 @@ export class Voyage {
   constructor(save: Empire) {
     this.s = save;
     this.heading = save.player.yaw;
+    this.motion.stop(save.player.yaw);
     this.lastLevel = level(save);
     const trip = save.passage;
     if (trip) {
@@ -219,6 +221,7 @@ export class Voyage {
     s.cars.forEach((c) => (c.speed = 0));
     s.stars = 0;
     this.heading = s.player.yaw;
+    this.motion.stop(s.player.yaw);
     this.pitch = 0.17;
     this.freeLook = 0;
     this.drift = { x: 0, z: 0 };
@@ -605,10 +608,6 @@ export class Voyage {
     const v = Math.min(1, Math.hypot(c.side, c.forward)) * speed * dt;
     if (moving) {
       p.yaw = this.heading + Math.atan2(c.side, c.forward);
-      if (p.deck === -2 && p.mode === "foot" && s.time > this.lastStep + 0.42 && !this.jumpSpeed) {
-        this.events.push({ kind: "step" });
-        this.lastStep = s.time;
-      }
     }
     if (c.jump && !swim && !this.jumpSpeed) {
       const b = s.boat;
@@ -619,7 +618,7 @@ export class Voyage {
           : ship && ship.hp > 0
             ? along({ x: 0, z: 0 }, ship.yaw, ships[p.deck].speed)
             : { x: 0, z: 0 };
-      this.jumpSpeed = 6.45;
+      this.jumpSpeed = launchSpeed;
       this.jumpLock = 0.18;
       p.deck = -2;
       this.events.push({ kind: "jump" });
@@ -645,7 +644,7 @@ export class Voyage {
     }
     this.jumpLock = Math.max(0, this.jumpLock - dt);
     if (this.jumpSpeed) {
-      this.jumpSpeed -= dt * 16;
+      this.jumpSpeed -= dt * gravity;
       p.y += dt * this.jumpSpeed;
       if (this.jumpSpeed > 0 || this.jumpLock > 0) return;
     }
@@ -664,13 +663,17 @@ export class Voyage {
       if (i >= 0 && s.ships[i].respawn) continue;
       const a = deckOf(s, i);
       const height = deckHeight(a, i, s.time);
-      if (pointOnDeck(a, p, dimensions(i)) && p.y <= height + 0.42 && p.y >= height - 0.58) {
+      if (
+        pointOnDeck(a, p, dimensions(i)) &&
+        p.y <= height + (this.jumpSpeed ? 0.025 : 0.42) &&
+        p.y >= height - 0.58
+      ) {
         this.setDeck(i, p);
         return;
       }
     }
     if (onLand(p) || (!this.jumpSpeed && docks.some((d) => inside(p, d, 0.22)) && this.atBoat)) {
-      if (!this.jumpSpeed || p.y <= 1.38) this.setDeck(-2, p);
+      if (!this.jumpSpeed || p.y <= 1.025) this.setDeck(-2, p);
       return;
     }
     if (this.jumpSpeed && p.y > 0) return;
@@ -899,7 +902,21 @@ export class Voyage {
     if (c.fire && this.freeLook > 0) this.freeLook = 1.4;
     if (c.look) this.look(c.look * dt * 2.4, 0);
     this.boats(dt, c);
+    // Sample after deck transport so standing on a moving boat stays still.
+    const fromX = p.x,
+      fromZ = p.z,
+      boarding = !!this.climb,
+      drift = this.drift;
     this.travel(dt, c);
+    if (p.mode !== "foot" || boarding) this.motion.stop(p.yaw);
+    else {
+      // setDeck clears drift on contact. Keep the final airborne movement
+      // out of the run cycle, including when the ship is under power.
+      const inherited = this.jumpSpeed ? this.drift : drift;
+      const dx = p.x - fromX - inherited.x * dt,
+        dz = p.z - fromZ - inherited.z * dt;
+      if (this.motion.advance(dt, dx, dz, this.jumpSpeed, p.yaw)) this.events.push({ kind: "step" });
+    }
     navigate(this.escorts, s, dt, now);
     const before = s.notice;
     this.battle(dt, c, now);

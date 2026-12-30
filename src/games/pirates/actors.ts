@@ -1,6 +1,7 @@
 import * as T from "three";
 import { Model, ink, steel, type Materials } from "./geometry";
 import { outfits } from "./world";
+import { hipHeight, thigh, shin, type RunningPose } from "./motion";
 
 type Ring = [number, number, number];
 // Elliptical cross-sections for the shirt, trousers and sleeves. Joint pivots
@@ -73,7 +74,9 @@ function scarf(paint: Materials, color: number) {
   return tails;
 }
 
-export function actor(paint: Materials, outfit: number, hero = false, variant = 0) {
+export function actor(paint: Materials, outfit: number, role: "captain" | "crew" | "rival", variant = 0) {
+  const hero = role === "captain",
+    articulated = role !== "crew";
   const m = new Model(),
     o = outfits[outfit],
     skin = [0x80472e, 0x693b28, 0x895739, 0x633720][variant % 4];
@@ -81,8 +84,12 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
     leather = 0x4b3022,
     boot = 0x473629;
   const root = new T.Group(),
+    waist = new T.Group(),
     torso = new T.Group();
-  root.add(torso);
+  root.add(waist);
+  waist.add(torso);
+  waist.position.y = hipHeight;
+  torso.position.y = -hipHeight;
   m.ball(o.pants, 0, 0.908, 0, 0.366, 0.258, 0.28);
   cloth(m, o.shirt, [
     [0.944, 0.174, 0.123],
@@ -96,6 +103,7 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
     [1.477, 0.212, 0.124],
     [1.522, 0.102, 0.092],
   ]);
+  if (hero) m.finish(paint, torso);
   m.tube(skin, 0, 1.54, 0, 0.085, 0.187, 0.075);
   m.ball(skin, 0, 1.675, -0.018, 0.235, 0.302, 0.251, 0, 0, 0, true);
   m.ball(skin, 0, 1.602, -0.05, 0.19, 0.164, 0.202);
@@ -107,7 +115,8 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
   }
   m.ball(hair, 0, 1.75, -0.003, 0.239, 0.172, 0.263, 0, 0, 0, true);
   m.ball(hair, 0, 1.706, 0.041, 0.229, 0.172, 0.186);
-  if (hero) {
+  const neck = hero ? new T.Group() : null;
+  if (neck) {
     // Short curls above a tapered neckline.
     for (let i = 0; i < 116; i++) {
       const a = i * 2.39996,
@@ -132,6 +141,11 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
       m.ball(0xcc9460, k * 0.112, 1.621, 0.001, 0.017, 0.019, 0.012);
       m.line(0x78a098, [k * 0.092, 1.47, 0.084], [k * 0.207, 1.45, 0.029], 0.004);
     }
+    const head = m.finish(paint);
+    head.position.y = -1.53;
+    neck.position.y = 1.53;
+    neck.add(head);
+    torso.add(neck);
     // Weathered webbing and a clasp crossing from shoulder to hip.
     m.box(0xf2ddbb, 0.009, 1.241, 0.146, 0.074, 0.64, 0.028, "leather", 0, 0, -0.59);
     for (const k of [-1, 1]) {
@@ -169,7 +183,8 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
   const legs: T.Group[] = [],
     arms: T.Group[] = [],
     elbows: T.Group[] = [],
-    knees: T.Group[] = [];
+    knees: T.Group[] = [],
+    ankles: T.Group[] = [];
   for (const k of [-1, 1]) {
     cloth(m, o.pants, [
       [-0.44, 0.091, 0.094],
@@ -186,8 +201,9 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
       m.ball(0x89613d, k * 0.131, -0.179, 0.021, 0.012, 0.014, 0.019);
       m.line(0x745f46, [k * 0.083, -0.114, 0.072], [k * 0.071, -0.389, 0.059], 0.0038);
     }
+    if (articulated) m.ball(o.pants, 0, -0.012, 0, 0.205, 0.215, 0.245, 0, 0, 0, false, "cotton");
     const leg = m.finish(paint);
-    leg.position.set(k * 0.099, 0.904, 0);
+    leg.position.set(k * 0.099, hipHeight, 0);
     leg.rotation.z = k * 0.08;
     root.add(leg);
     legs.push(leg);
@@ -201,6 +217,8 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
       [0.036, 0.089, 0.099],
     ]);
     m.tube(boot, 0, -0.339, 0, 0.076, 0.17, 0.079);
+    if (articulated) m.ball(o.pants, 0, -0.005, 0, 0.19, 0.188, 0.212, 0, 0, 0, false, "cotton");
+    const knee = articulated ? m.finish(paint) : new T.Group();
     m.ball(boot, 0, -0.409, -0.045, 0.158, 0.133, 0.283);
     m.cushion(ink, 0, -0.458, -0.042, 0.154, 0.046, 0.267, 0.022);
     if (hero) {
@@ -208,8 +226,16 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
       m.tube(0x584337, 0, -0.283, 0, 0.081, 0.021, 0.084);
     }
     if (hero) for (const j of [0, 1, 2]) m.box(0x896849, 0, -0.302 - 0.024 * j, -0.069, 0.106, 0.011, 0.012);
-    const knee = m.finish(paint);
-    knee.position.y = -0.42;
+    if (articulated) {
+      const ankle = new T.Group(),
+        foot = m.finish(paint);
+      ankle.position.y = -shin;
+      foot.position.y = shin;
+      ankle.add(foot);
+      knee.add(ankle);
+      ankles.push(ankle);
+    } else m.finish(paint, knee);
+    knee.position.y = -thigh;
     leg.add(knee);
     knees.push(knee);
     m.ball(o.shirt, 0, 0, 0, 0.178, 0.175, 0.182, 0, 0, 0, false, "cotton");
@@ -254,57 +280,76 @@ export function actor(paint: Materials, outfit: number, hero = false, variant = 
   gun.position.y += 0.292;
   elbows[1].add(gun);
   const animate = (
-    phase: number,
-    move: number,
-    aim: boolean,
-    helm: boolean,
-    swim: boolean,
-    climb: boolean,
+    pose?: RunningPose,
+    aim = false,
     elevation = 0,
     time = 0,
+    activity: "foot" | "swim" | "helm" | "climb" = "foot",
   ) => {
+    const swim = activity === "swim",
+      helm = activity === "helm",
+      climb = activity === "climb";
+    const phase = time * 3.8;
+    const swing = pose?.swing ?? (swim ? Math.sin(phase) * 0.72 : 0);
+    const breath = Math.sin(time * 2.7);
+    const stride = pose?.stride ?? 0;
     gun.visible = aim;
-    const swing = Math.sin(phase) * move;
-    const stride = Math.min(1, move),
-      breath = Math.sin(time * 2.7);
     if (tails) {
       tails.rotation.x = -0.067 - 0.052 * Math.sin(4.3 * time) - 0.21 * stride - (helm ? 0.18 : 0);
       tails.rotation.z = 0.059 * Math.sin(3.5 * time) + 0.074 * swing;
     }
     root.rotation.x = swim ? -1.14 : 0;
-    torso.rotation.y = (aim ? 0.025 : 0.12) * swing;
-    torso.position.y = 0.023 * Math.abs(swing) + 0.004 * breath;
-    torso.rotation.z = 0.034 * Math.cos(phase) * stride;
-    torso.rotation.x = helm ? -0.04 : -0.036 * stride;
-    torso.position.x = -torso.rotation.z;
-    torso.position.z = -torso.rotation.x;
+    const lean = pose?.lean ?? (helm ? -0.04 : 0);
+    const sway = pose?.sway ?? 0;
+    const twist = aim ? 0 : swing * (pose ? 0.225 : 0.12);
+    const pelvis = pose?.pelvis ?? hipHeight;
+    waist.position.set(-sway, pelvis + 0.003 * breath, 0);
+    waist.rotation.set(lean, twist, sway, "YXZ");
+    // Stabilize the gaze as the shoulders swing around the hips.
+    if (neck) neck.rotation.set(-0.8 * lean, -twist, -sway);
     for (let j = 0; j < 2; j++) {
       const sign = j === 0 ? -1 : 1;
-      legs[j].rotation.x = sign * swing * 0.56 + (climb ? 0.54 : 0.06);
-      knees[j].rotation.x = -0.06 - Math.max(0, Math.cos(phase) * sign) * move * 0.63 - (climb ? 0.48 : 0);
-      const bend = swim
-        ? 0.38
-        : climb
-          ? 0.48
-          : aim
-            ? 0.11
-            : helm
-              ? 0.51
-              : 0.17 + 0.19 * stride + 0.11 * sign * swing + 0.025 * breath;
+      const leg = pose?.legs[j];
+      legs[j].position.set(sign * 0.099 - sway, pelvis, 0);
+      if (leg) {
+        legs[j].rotation.set(leg.hip, 0, leg.roll + sign * 0.06 * (1 - stride), "ZXY");
+        knees[j].rotation.x = leg.knee;
+        ankles[j].rotation.x = leg.ankle;
+      } else {
+        legs[j].rotation.set(sign * swing * 0.56 + (climb ? 0.54 : 0.06), 0, sign * 0.08);
+        knees[j].rotation.x = climb
+          ? -0.54
+          : swim
+            ? -0.06 - Math.max(0, Math.cos(phase) * sign) * 0.46
+            : -0.06;
+        if (ankles[j]) ankles[j].rotation.x = 0;
+      }
+      let arm = -0.088 - 0.017 * breath,
+        bend = 0.17,
+        spread = 0.137;
+      if (swim) {
+        arm = phase + Math.PI * j;
+        bend = 0.38;
+      } else if (climb) {
+        arm = 2.39;
+        bend = 0.48;
+      } else if (aim) {
+        bend = 0.11;
+        arm = 1.51 + elevation - bend - lean;
+        spread = -0.21;
+      } else if (helm) {
+        arm = 0.65;
+        bend = 0.51;
+        spread = -0.16;
+      } else if (pose) {
+        arm += sign * swing + pose.armLift - 0.32 * (pose.bend - 0.17) - lean;
+        bend = pose.bend + 0.25 * sign * swing;
+        spread += pose.spread;
+      }
       elbows[j].rotation.x = bend;
-      arms[j].rotation.x = swim
-        ? phase + Math.PI * j
-        : climb
-          ? 2.39 + sign * 0.5 * swing
-          : aim
-            ? 1.51 + elevation - bend
-            : helm
-              ? 0.65
-              : -sign * swing * 0.53 - 0.088 - 0.017 * breath;
-      arms[j].rotation.z = sign * (aim ? -0.21 : helm ? -0.16 : 0.137);
-      arms[j].rotation.y = aim ? sign * 0.23 : 0;
+      arms[j].rotation.set(arm, aim ? sign * 0.23 : 0, sign * spread);
     }
   };
-  animate(0, 0, false, false, false, false);
+  animate();
   return { root, animate };
 }
