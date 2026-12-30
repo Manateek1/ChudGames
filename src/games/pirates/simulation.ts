@@ -1,6 +1,7 @@
 import { Ray } from "three";
 import { seaHeight } from "./swell";
-import { aimShot, livingGuards } from "./aim";
+import { aimShot, exposedGuard, guardOffset, livingGuards } from "./aim";
+import { atCounter, blockedByCar, canDrive, landingSpot } from "./traffic";
 import { berth, navigate } from "./fleet";
 import {
   names,
@@ -18,12 +19,13 @@ import {
   vessel,
   xp,
 } from "./empire";
-import type { Empire, Enemy, Vessel } from "./empire";
+import type { Boarding, Empire, Enemy, Vessel } from "./empire";
 import {
   along,
   bearing,
   clamp,
   clearPath,
+  deckBlocked,
   deckDistance,
   distance,
   docks,
@@ -97,7 +99,12 @@ const deckOf = (s: Empire, d: number) => (d === -1 ? s.boat : s.ships[d]);
 const dimensions = (d: number) => (d === -1 ? skiff : ships[d]);
 const sideOf = (a: Pose, b: Point, w: number, d: number) => {
   const t = local(a, b);
-  return world(a, Math.sign(t.x || 1) * (w / 2 - 0.42), clamp(t.z, -d * 0.34, d * 0.34));
+  // Board at the near rail. Crossing to a side rail from the stern of a
+  // long ship can leave the skiff too far away to make the return trip.
+  const side = w / 2 - 0.42;
+  if (t.z > d * 0.41) return world(a, clamp(t.x, -side, side), d / 2 - 0.46);
+  if (t.z < -d * 0.38) return world(a, clamp(t.x, -w * 0.19, w * 0.19), -d * 0.44);
+  return world(a, Math.sign(t.x || 1) * side, clamp(t.z, -d * 0.32, d * 0.4));
 };
 
 export { seaHeight };
@@ -118,6 +125,7 @@ export class Voyage {
   lastStrike = -100;
   sight: (() => Ray) | null = null;
   lastHit = -100;
+  private respawnUntil = 0;
   lastStep = 0;
   lastRepair = -100;
   lastCrewShot = 0;
@@ -125,8 +133,7 @@ export class Voyage {
   jumpSpeed = 0;
   drift = { x: 0, z: 0 };
   jumpLock = 0;
-  climb: { from: Point; y: number; elapsed: number; id: number; offset: Point; steer?: boolean } | null =
-    null;
+  climb: Boarding | null = null;
   messageUntil = 0;
   lastLevel: number;
   lastPay = 0;
@@ -138,9 +145,40 @@ export class Voyage {
     this.s = save;
     this.heading = save.player.yaw;
     this.lastLevel = level(save);
-    if (save.player.mode === "foot" && save.player.deck === -2 && save.player.y > 1.38)
+    const trip = save.passage;
+    if (trip) {
+      this.heading = trip.heading;
+      this.pitch = trip.pitch;
+      this.freeLook = trip.freeLook;
+      this.chosen = trip.chosen;
+      this.target = trip.target;
+      this.jumpSpeed = trip.jumpSpeed;
+      this.drift = trip.drift;
+      this.jumpLock = trip.jumpLock;
+      this.climb = trip.climb;
+      this.lastHit = trip.lastHit;
+      this.lastShot = trip.lastShot;
+    } else if (save.player.mode === "foot" && save.player.deck === -2 && save.player.y > 1.38)
       this.jumpSpeed = -0.01;
     if (save.notice) this.messageUntil = save.time + 4;
+  }
+  checkpoint() {
+    // Boardings are relative to a moving deck. Replaying just the stored
+    // world coordinates can strand a climber between the boat and the pier.
+    this.s.passage = {
+      heading: this.heading,
+      pitch: this.pitch,
+      freeLook: this.freeLook,
+      chosen: this.chosen,
+      target: this.target,
+      jumpSpeed: this.jumpSpeed,
+      drift: this.drift,
+      jumpLock: this.jumpLock,
+      climb: this.climb,
+      lastHit: this.lastHit,
+      lastShot: this.lastShot,
+    };
+    return this.s;
   }
   say(msg: string) {
     report(this.s, msg);
@@ -148,17 +186,27 @@ export class Voyage {
   }
   change(action: () => void) {
     this.s.notice = "";
+    const completed = this.s.missions;
     action();
+    this.notifyLevel(completed);
     this.messageUntil = this.s.time + 3.5;
     this.dirty = true;
     this.events.push({ kind: "coin" });
   }
+  private notifyLevel(previousMissions: number) {
+    const s = this.s;
+    if (level(s) <= this.lastLevel) return;
+    this.lastLevel = level(s);
+    const reward = s.missions !== previousMissions ? s.notice + " · " : "";
+    this.say(reward + "Level " + this.lastLevel + " · spend skill points in Abilities");
+  }
   fallBack(sunk: boolean) {
     const s = this.s,
       p = s.player;
-    if (sunk) {
+    if (sunk && p.hp > 0) {
       if (inVault(s) || p.mode === "car" || p.mode === "air" || (p.deck === -2 && onLand(p))) {
         s.boat = { ...newBoat(), hp: maxHull(s) };
+        if (this.climb?.id === -1) this.setDeck(-2, p);
         this.say("Boat lost · replacement at the pier. Cargo aboard lost.");
         this.dirty = true;
         return;
@@ -171,6 +219,10 @@ export class Voyage {
     s.cars.forEach((c) => (c.speed = 0));
     s.stars = 0;
     this.heading = s.player.yaw;
+    this.pitch = 0.17;
+    this.freeLook = 0;
+    this.drift = { x: 0, z: 0 };
+    this.jumpLock = 0;
     this.jumpSpeed = 0;
     this.climb = null;
     this.panel = null;
@@ -183,7 +235,7 @@ export class Voyage {
         lostItems +
         " crates. Boat at the pier.",
     );
-    this.messageUntil = s.time + 6;
+    this.respawnUntil = this.messageUntil = s.time + 6;
     this.dirty = true;
     this.events.push({ kind: "boom" });
   }
@@ -257,7 +309,15 @@ export class Voyage {
     for (const j of [1, -1])
       for (const k of [0, 1.6, -1.6]) {
         const q = world(c, 1.82 * j, k);
-        if (solid(q) || !onLand(q) || inside(q, house) || inside(q, manor)) continue;
+        if (
+          solid(q) ||
+          !onLand(q) ||
+          inside(q, house) ||
+          inside(q, manor) ||
+          atCounter(q) ||
+          blockedByCar(s.cars, q, p.car)
+        )
+          continue;
         c.speed = 0;
         p.car = -1;
         this.setDeck(-2, q);
@@ -287,11 +347,11 @@ export class Voyage {
     if (this.climb || this.jumpSpeed) return actions;
     if (p.mode === "air") {
       offer("Land helicopter", () => {
-        if (!onLand(p, -1.8) || solid(p, 2) || inside(p, house, 2) || inside(p, manor, 2))
-          return this.say("Find open land beneath the helicopter");
-        const landing = along(p, p.yaw, 2.5);
-        if (solid(landing) || !onLand(landing)) return this.say("Find space to land");
+        const landing = landingSpot(p, s.cars);
+        if (!landing) return this.say("Find open land beneath the helicopter");
         this.setDeck(-2, landing);
+        this.heading = p.yaw;
+        this.pitch = 0.17;
       });
       return actions;
     }
@@ -320,6 +380,7 @@ export class Voyage {
     if (p.mode === "foot" && p.deck === -2 && onLand(p)) {
       if (s.island && near(p, locations[9], 3.4))
         offer("Trade at Pearl Island", () => {
+          if (!this.shopOpen) return this.say("Escape the attack before trading");
           this.shop = 4;
           this.panel = "Merchant";
         });
@@ -357,7 +418,7 @@ export class Voyage {
     }
     // Give a boarding party the same reach on the return trip. A rotating
     // freighter can put its rail just beyond the normal swimming ladder.
-    if (!this.atBoat && p.deck >= 0 && deckDistance(b, p, skiff) <= 5.5) {
+    if (!this.atBoat && p.deck >= 0 && deckDistance(b, p, skiff) <= 6.5) {
       offer("Climb onto your boat", () => this.board(-1));
     }
     if (this.atBoat && p.mode !== "helm") {
@@ -386,15 +447,13 @@ export class Voyage {
       });
     });
     if (p.mode === "swim" && onLand(p, 1.7)) {
-      offer("Climb ashore", () => {
-        for (let i = 0; i < 24; i++) {
-          const q = along(p, (i * Math.PI) / 12, 1.85);
-          if (onLand(q) && !solid(q)) {
-            this.setDeck(-2, q);
-            return;
-          }
+      for (let i = 0; i < 24; i++) {
+        const q = along(p, (i * Math.PI) / 12, 1.85);
+        if (onLand(q) && !solid(q) && !atCounter(q) && !blockedByCar(s.cars, q)) {
+          offer("Climb ashore", () => this.setDeck(-2, q));
+          break;
         }
-      });
+      }
     }
     if (p.deck === -1 && p.mode !== "helm" && docks.some((d) => inside(p, d, 3.6))) {
       const d = docks.find((d) => inside(p, d, 3.6))!;
@@ -474,9 +533,14 @@ export class Voyage {
       }
       if (a.hp <= 0 || deckDistance(a, b, d) < 6) return;
       a.phase += dt * d.speed * 0.09;
-      a.x = d.x + Math.sin(a.phase) * 12;
-      a.z = d.z + (Math.cos(a.phase) - 1) * 7;
-      a.yaw = Math.atan2(12 * Math.cos(a.phase), 7 * Math.sin(a.phase));
+      // Leave enough space for the whole hull on the inshore leg. In
+      // particular the stern of Bari Star used to cross the northern pier.
+      const sin = Math.sin(a.phase),
+        cos = Math.cos(a.phase);
+      const radius = sin < 0 ? Math.min(12, d.x - Math.hypot(d.w, d.d) * 0.5 - 2) : 12;
+      a.x = d.x + sin * radius;
+      a.z = d.z + (cos - 1) * 7;
+      a.yaw = Math.atan2(radius * cos, 7 * sin);
     });
     if (aboard && rel) {
       const ship = deckOf(s, p.deck);
@@ -508,10 +572,10 @@ export class Voyage {
       const car = s.cars[p.car];
       car.speed = clamp(car.speed + c.forward * 16 * dt, -8, 23);
       car.speed *= Math.exp(-dt * (c.forward ? 0.18 : 3));
-      car.yaw = wrap(car.yaw + c.side * 1.8 * dt * (car.speed < -0.2 ? -1 : 1));
+      const yaw = wrap(car.yaw + c.side * 1.8 * dt * (car.speed < -0.2 ? -1 : 1));
+      if (c.side && canDrive(s.cars, p.car, { x: car.x, z: car.z, yaw })) car.yaw = yaw;
       const q = along(car, car.yaw, car.speed * dt);
-      if (!solid(q, 1.25) && onLand(q, -1.2) && !inside(q, house, 1.5) && !inside(q, manor, 1.5))
-        Object.assign(car, q);
+      if (canDrive(s.cars, p.car, { ...q, yaw: car.yaw })) Object.assign(car, q);
       else car.speed = 0;
       Object.assign(p, { x: car.x, z: car.z, yaw: car.yaw });
       this.follow(dt, car.yaw);
@@ -566,27 +630,20 @@ export class Voyage {
       { x: Math.sin(p.yaw) * v + this.drift.x * dt, z: -Math.cos(p.yaw) * v + this.drift.z * dt },
       (q) =>
         !solid(q) &&
+        (!atCounter(q) || atCounter(p)) &&
         (s.manor || !inside(q, manor)) &&
-        !s.cars.some((car) => {
-          if (car.hp <= 0 || distance(q, car) > 2.62) return false;
-          const pos = local(car, q);
-          return Math.abs(pos.x) < 1.13 && Math.abs(pos.z) < 2.28 && distance(car, q) < distance(car, p);
-        }),
+        (!blockedByCar(s.cars, q) || blockedByCar(s.cars, p)),
     );
-    if (p.deck >= 0) {
-      const a = s.ships[p.deck],
-        d = ships[p.deck],
-        l = local(a, p);
-      const cabin = l.z > d.d * 0.16 && l.z < d.d * 0.39 && Math.abs(l.x) < d.w * 0.36;
-      const stack =
-        d.type !== "yacht" &&
-        l.z < -d.d * 0.085 &&
-        l.z > -d.d * 0.34 &&
-        Math.abs(l.x) < d.w * 0.37 &&
-        Math.abs(l.x) > d.w * 0.09;
-      if (cabin || stack) Object.assign(p, old);
+    // Jumping temporarily clears the deck id. Still collide with cabins in
+    // flight, and let captains already embedded in cover walk out of it.
+    if (p.deck >= 0 || this.jumpSpeed) {
+      for (let i = 0; i < s.ships.length; i++) {
+        const a = s.ships[i];
+        if (a.respawn || distance(p, a) > 22 || (p.deck >= 0 && p.deck !== i)) continue;
+        if (deckBlocked(i, local(a, p)) && !deckBlocked(i, local(a, old))) Object.assign(p, old);
+      }
     }
-    this.jumpLock -= dt;
+    this.jumpLock = Math.max(0, this.jumpLock - dt);
     if (this.jumpSpeed) {
       this.jumpSpeed -= dt * 16;
       p.y += dt * this.jumpSpeed;
@@ -613,7 +670,7 @@ export class Voyage {
       }
     }
     if (onLand(p) || (!this.jumpSpeed && docks.some((d) => inside(p, d, 0.22)) && this.atBoat)) {
-      if (p.y <= 1.38) this.setDeck(-2, p);
+      if (!this.jumpSpeed || p.y <= 1.38) this.setDeck(-2, p);
       return;
     }
     if (this.jumpSpeed && p.y > 0) return;
@@ -670,13 +727,13 @@ export class Voyage {
         p.loose += 40;
         xp(s, 24);
         if (!a.guards) {
-          this.say("Deck clear · board to collect cargo");
+          this.say(p.deck === id ? "Deck clear · collect cargo" : "Deck clear · board to collect cargo");
           if (d.type === "boss") {
             p.loose += 950;
             if (!s.bosses.includes(d.name)) s.bosses.push(d.name);
             advance(s, 4);
           }
-        } else this.say(a.guards + " guards left on " + d.name);
+        } else this.say(a.guards + (a.guards === 1 ? " guard left on " : " guards left on ") + d.name);
         advance(s, 2);
       }
     } else {
@@ -686,19 +743,19 @@ export class Voyage {
         a.recover = s.time + 35;
         p.loose += 80;
         xp(s, 30);
-        this.say("Rival down · +80 loose coins");
-        advance(s, 2);
+        this.say((a.kind === "rival" ? "Rival" : "Officer") + " down · +80 loose coins");
+        if (a.kind === "rival") advance(s, 2);
       }
     }
     this.dirty = true;
   }
-  private crewTarget(range: number) {
+  private crewTarget(range: number, source: Point) {
     const s = this.s,
       p = s.player;
     let best = Infinity,
       who: Vessel | Enemy | undefined;
     const consider = (a: Vessel | Enemy, dist: number) => {
-      if (dist > range || dist >= best || !clearPath(p, a)) return;
+      if (dist > range || dist >= best || distance(source, a) > range + 18 || !clearPath(source, a)) return;
       best = dist;
       who = a;
     };
@@ -754,6 +811,11 @@ export class Voyage {
         a.reload = 2;
       }
       if (!this.friendly && gap < 29 && a.reload <= 0 && clearPath(a, p) && p.mode !== "air") {
+        if (p.deck === i) {
+          let slot = 0;
+          while (slot < ships[i].guards && !exposedGuard(a, i, p, slot)) slot++;
+          if (slot === ships[i].guards) continue;
+        }
         this.hurt(ships[i].type === "boss" ? 16 : 9, a);
         a.reload = (a.hp > 0 ? 1.5 : 2.2) + 0.25 * i;
       }
@@ -783,13 +845,19 @@ export class Voyage {
           this.fight(target, (aboard ? 24 : s.rifle ? 31 : 21) + s.ranks[2] * 4, guard);
         }
       }
-      const support = s.fleet.filter((v) => v.arrives > 0 && v.arrives <= now && v.supportUntil > now);
-      const force = (p.deck === -1 ? s.team : 0) + support.length * 2;
+      let src: Point = s.boat,
+        force = p.deck === -1 ? s.team : 0;
+      for (const [i, captain] of s.fleet.entries()) {
+        if (captain.arrives <= 0 || captain.arrives > now || captain.supportUntil <= now) continue;
+        const escort = this.escorts[i];
+        if (distance(escort, p) > 40) continue;
+        if (!force || distance(escort, p) < distance(src, p)) src = escort;
+        force += 2;
+      }
       if (force && s.time > this.lastCrewShot + Math.max(0.36, 2.4 - force * 0.27 - s.ranks[6] * 0.09)) {
-        const a = this.crewTarget(34);
+        const a = this.crewTarget(34, src);
         if (a) {
           this.lastCrewShot = s.time;
-          const src = support.length ? this.escorts[s.fleet.indexOf(support[0])] : s.boat;
           this.events.push({
             kind: "shoot",
             weapon: "crew",
@@ -802,7 +870,7 @@ export class Voyage {
     }
     if (c.repair && s.time > this.lastRepair + 0.2) {
       const v = p.mode === "car" ? s.cars[p.car] : this.atBoat ? s.boat : null;
-      if (v) {
+      if (v && v.hp > 0) {
         v.hp = Math.min(v === s.boat ? maxHull(s) : 110, v.hp + 4 + s.ranks[4]);
         this.lastRepair = s.time;
       }
@@ -825,8 +893,9 @@ export class Voyage {
     if (this.panel && this.panel !== "Merchant") return;
     s.time += dt;
     const p = s.player;
+    const completed = s.missions;
     // Keep a deliberate aim while stationary or firing. Resume chase view when travelling.
-    if (c.forward || c.side) this.freeLook -= dt;
+    if (c.forward || c.side) this.freeLook = Math.max(0, this.freeLook - dt);
     if (c.fire && this.freeLook > 0) this.freeLook = 1.4;
     if (c.look) this.look(c.look * dt * 2.4, 0);
     this.boats(dt, c);
@@ -834,6 +903,10 @@ export class Voyage {
     navigate(this.escorts, s, dt, now);
     const before = s.notice;
     this.battle(dt, c, now);
+    if (p !== s.player) return;
+    // Arriving at the safehouse after a defeat should not bury the loss
+    // message beneath a discovery or level-up on the following tick.
+    if (this.friendly && s.time < this.respawnUntil) return;
     for (const l of locations) {
       if (!near(l, p, 4) || s.discoveries.includes(l.name) || p.mode === "air") continue;
       s.discoveries.push(l.name);
@@ -846,28 +919,19 @@ export class Voyage {
       this.dirty = true;
     }
     if (s.notice !== before) this.messageUntil = s.time + 3.4;
-    if (level(s) > this.lastLevel) {
-      this.lastLevel = level(s);
-      this.say("Level " + level(s) + " · spend skill points in Abilities");
-    }
+    this.notifyLevel(completed);
   }
   objective(): { name: string; dest: Point; detail: string } {
     const s = this.s,
       p = s.player,
       b = s.boat;
-    const byJob =
-      s.job === 1
-        ? locations[8]
-        : s.job === 4
-          ? s.ships[3]
-          : (s.ships.find((a) => !a.respawn && a.loot) ?? s.ships[0]);
     if (this.chosen === -2) return { name: "Your speedboat", dest: b, detail: "Waypoint" };
     if (this.chosen >= 0) {
       const place = locations[this.chosen];
       if (place) return { name: place.name, dest: place, detail: "Waypoint" };
     }
     if (this.target) return { name: "Chart marker", dest: this.target, detail: "Waypoint" };
-    if (this.friendly) return { name: "Open the safe", dest: home, detail: "Sheltered" };
+    if (this.friendly) return { name: "Open the safe", dest: inHouse(p) ? home : manor, detail: "Sheltered" };
     if (p.mode === "swim") return { name: "Climb aboard", dest: b, detail: "Overboard" };
     if ((p.cargo.length || b.cargo.length) && p.deck < 0) {
       if (p.mode === "helm") return { name: "Return to the pier", dest: pier, detail: "Cargo aboard" };
@@ -880,22 +944,39 @@ export class Voyage {
     if (s.job === 1 && p.deck < 0)
       return { name: "Reach Beacon Cay", dest: locations[8], detail: "Pilot’s log" };
     if (p.deck >= 0) {
-      const a = s.ships[p.deck];
+      const a = s.ships[p.deck],
+        d = ships[p.deck];
+      let dest: Point = a.loot ? a : b;
+      let closest = Infinity;
+      for (let i = 0; i < d.guards; i++) {
+        if (!(livingGuards(a) & (1 << i))) continue;
+        const slot = guardOffset(d.w, i),
+          q = world(a, slot.x, slot.z);
+        const gap = distance(q, p);
+        if (gap < closest) {
+          closest = gap;
+          dest = q;
+        }
+      }
       return {
         name: a.guards ? "Defeat the guards" : a.loot ? "Collect cargo" : "Back to your boat",
-        dest: a.loot ? a : b,
+        dest,
         detail: ships[p.deck].name,
       };
     }
     if (p.mode === "helm" || p.mode === "air") {
-      if ("guards" in byJob) {
-        const i = s.ships.indexOf(byJob);
-        return {
-          name: byJob.guards ? "Attack " + ships[i].name : "Board " + ships[i].name,
-          dest: byJob,
-          detail: byJob.guards ? "Fire at will" : "Deck clear",
-        };
-      }
+      const combat = s.job === 2 || s.job === 4;
+      const eligible = (a: Vessel, i: number) => !a.respawn && (s.job !== 4 || ships[i].type === "boss");
+      let i = combat ? s.ships.findIndex((a, j) => eligible(a, j) && a.guards > 0) : -1;
+      // Clearing and emptying a ship lets it return with another crew.
+      if (i < 0) i = s.ships.findIndex((a, j) => eligible(a, j) && a.loot > 0);
+      if (i < 0) return { name: "Return to port", dest: pier, detail: "Awaiting new crews" };
+      const ship = s.ships[i];
+      return {
+        name: (ship.guards ? "Attack " : "Board ") + ships[i].name,
+        dest: ship,
+        detail: ship.guards ? "Fire at will" : combat ? "Empty the hold" : "Deck clear",
+      };
     }
     return { name: "Take the wheel", dest: b, detail: s.sailed ? "Your boat" : "First voyage" };
   }

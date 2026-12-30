@@ -26,7 +26,7 @@ export class Session {
     this.v = new Voyage(save);
   }
   save() {
-    this.slot.save(this.v.s);
+    this.slot.save(this.v.checkpoint());
     this.v.dirty = false;
   }
   change(fn: () => void) {
@@ -49,7 +49,14 @@ export class Session {
   track(i: number, target: Point | null = null) {
     this.v.chosen = i;
     this.v.target = target;
+    this.save();
     this.show(null);
+  }
+  private tapFire = false;
+  hold(key: string) {
+    // A tap may begin and end between simulation ticks.
+    if (key === "KeyF") this.tapFire = true;
+    this.buttons.add(key);
   }
   jump() {
     this.controls.jump = true;
@@ -82,8 +89,7 @@ export class Session {
       drag: number | null = null,
       moved = 0,
       x = 0,
-      y = 0,
-      fireOnce = false;
+      y = 0;
     const down = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.matches("input,select,textarea")) {
         if (e.code === "Escape") e.target.blur();
@@ -111,7 +117,7 @@ export class Session {
       if (v.panel) return;
       keys.add(key);
       if (key === "Space") c.jump = true;
-      if (key === "KeyF") fireOnce = true;
+      if (key === "KeyF") this.tapFire = true;
       const i = ["KeyE", "KeyQ", "KeyG", "KeyT"].indexOf(key);
       if (i >= 0) this.interact(i);
     };
@@ -131,7 +137,7 @@ export class Session {
     };
     const fire = (e: MouseEvent) => {
       if (v.panel || (e.button !== 0 && e.button !== 2)) return;
-      pressed = fireOnce = true;
+      pressed = this.tapFire = true;
       if (!looking()) canvas.requestPointerLock?.()?.catch(() => {});
     };
     const release = (e: MouseEvent) => {
@@ -157,7 +163,7 @@ export class Session {
     };
     const end = (e: PointerEvent) => {
       if (drag !== e.pointerId) return;
-      if (!v.panel && moved < 6 && e.type === "pointerup") fireOnce = true;
+      if (!v.panel && moved < 6 && e.type === "pointerup") this.tapFire = true;
       drag = null;
     };
     const joy = canvas.parentElement!.querySelector<HTMLElement>(".ps-stick");
@@ -179,7 +185,7 @@ export class Session {
     };
     this.releaseInput = () => {
       stop();
-      pressed = fireOnce = false;
+      pressed = this.tapFire = false;
       drag = null;
       keys.clear();
       Object.assign(c, neutral);
@@ -214,6 +220,7 @@ export class Session {
     canvas.addEventListener("pointermove", move, options);
     canvas.addEventListener("pointerup", end, options);
     canvas.addEventListener("pointercancel", end, options);
+    canvas.addEventListener("lostpointercapture", end, options);
     canvas.addEventListener("contextmenu", context, options);
     joy?.addEventListener("pointerdown", steer, options);
     joy?.addEventListener("pointermove", steer, options);
@@ -246,13 +253,13 @@ export class Session {
         c.side = strafe + Number(keys.has("KeyD")) - Number(keys.has("KeyA"));
         c.look = Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft"));
         c.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || keys.has("run");
-        c.fire = pressed || fireOnce || keys.has("KeyF");
+        c.fire = pressed || this.tapFire || keys.has("KeyF");
         c.repair = keys.has("KeyR");
       }
       while (acc >= tick) {
         v.step(tick, v.panel ? neutral : c, this.time);
         c.jump = false;
-        fireOnce = false;
+        this.tapFire = false;
         acc -= tick;
       }
       if (v.dirty || s.time - lastSave > 5) {

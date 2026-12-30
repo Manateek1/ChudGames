@@ -1,12 +1,12 @@
 import { Box3, Ray, Vector3 } from "three";
 import type { Empire, Enemy, Player, Vessel } from "./empire";
-import { clearPath, deckDistance, distance, local, ships, world, type Pose } from "./world";
+import { clearDeck, clearPath, deckDistance, distance, local, ships, world, type Pose } from "./world";
 
 // The chase camera looks down over the character or vehicle. Keep the sight
 // clear of the player's model and use exactly the same spot for the HUD and ray.
 export function sightHeight(mode: Player["mode"]) {
   if (mode === "helm" || mode === "car") return 0.3;
-  return mode === "air" ? 0.46 : 0.38;
+  return 0.38;
 }
 
 export const guardOffset = (width: number, slot: number) => ({
@@ -16,6 +16,12 @@ export const guardOffset = (width: number, slot: number) => ({
 
 // Older saves just record a count, with survivors occupying the first slots.
 export const livingGuards = (a: Vessel) => a.guardMask ?? (1 << a.guards) - 1;
+
+export function exposedGuard(a: Vessel, id: number, from: Pose, slot: number) {
+  return (
+    (livingGuards(a) & (1 << slot)) !== 0 && clearDeck(id, local(a, from), guardOffset(ships[id].w, slot))
+  );
+}
 
 type Shot = { to: Vector3; target?: Enemy | Vessel; guard?: number };
 const up = new Vector3(0, 1, 0);
@@ -81,7 +87,7 @@ export function aimShot(s: Empire, ray: Ray, range: number): Shot {
     }
     // Once aboard, only a visible guard can take a hit.
     for (let j = 0; j < d.guards; j++) {
-      if (!(livingGuards(a) & (1 << j))) continue;
+      if (!exposedGuard(a, i, p, j)) continue;
       const slot = guardOffset(d.w, j);
       consider(a, { ...world(a, slot.x, slot.z), yaw: a.yaw }, 0.7, 0.6, d.h, d.h + 1.85, j);
     }

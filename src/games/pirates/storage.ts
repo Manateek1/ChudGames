@@ -1,7 +1,7 @@
 import { activeProfile, readProfileText, writeProfileText } from "../../engine/profileStorage";
-import type { Empire, Quality } from "./empire";
-import { graphics, settle } from "./empire";
-import { ships, roadCars, outfits } from "./world";
+import type { Empire, Passage, Quality } from "./empire";
+import { assignments, contracts, graphics, names, settle, skills } from "./empire";
+import { inland, locations, ships, roadCars, outfits, type Point } from "./world";
 import { PIRATES_KEY, PIRATES_GRAPHICS, describeEmpire } from "./keys";
 
 export function readQuality(): Quality {
@@ -19,6 +19,36 @@ export function saveQuality(q: Quality) {
     /* Device storage is optional. */
   }
 }
+const finitePoint = (p: Point) => Number.isFinite(p?.x) && Number.isFinite(p?.z);
+function validPassage(state: Passage) {
+  const { climb, chosen, target } = state;
+  return (
+    [
+      state.heading,
+      state.pitch,
+      state.freeLook,
+      state.jumpLock,
+      state.jumpSpeed,
+      state.lastHit,
+      state.lastShot,
+    ].every(Number.isFinite) &&
+    finitePoint(state.drift) &&
+    Number.isInteger(chosen) &&
+    chosen >= -2 &&
+    chosen < locations.length &&
+    (target === null || (finitePoint(target) && inland(target))) &&
+    (climb === null ||
+      (Number.isInteger(climb?.id) &&
+        climb.id >= -1 &&
+        climb.id < ships.length &&
+        finitePoint(climb.from) &&
+        finitePoint(climb.offset) &&
+        Number.isFinite(climb.y) &&
+        Number.isFinite(climb.elapsed) &&
+        climb.elapsed >= 0 &&
+        climb.elapsed < 0.48))
+  );
+}
 export function decode(raw: string | null): Empire | null {
   if (!raw || !describeEmpire(raw)) return null;
   try {
@@ -29,9 +59,32 @@ export function decode(raw: string | null): Empire | null {
       !s.boat ||
       !s.air ||
       !outfits[s.outfit] ||
+      !Number.isInteger(s.job) ||
+      !assignments[s.job] ||
+      !Array.isArray(s.discoveries) ||
+      !Array.isArray(s.bosses) ||
       !Array.isArray(s.fleet) ||
+      s.fleet.length > names.length ||
+      !s.fleet.every(
+        (c) =>
+          typeof c?.name === "string" &&
+          [c.arrives, c.supportUntil].every(Number.isFinite) &&
+          (c.mission === null ||
+            (Number.isInteger(c.mission.job) &&
+              !!contracts[c.mission.job] &&
+              [c.mission.id, c.mission.ends, c.mission.pay].every(Number.isFinite))),
+      ) ||
       !Array.isArray(s.enemies) ||
-      s.ranks.length !== 8 ||
+      !Array.isArray(s.ranks) ||
+      s.ranks.length !== skills.length ||
+      !s.ranks.every((n) => Number.isInteger(n) && n >= 0 && n <= 10) ||
+      !Array.isArray(s.cars) ||
+      !Array.isArray(s.ships) ||
+      ![p.y, p.hp, p.stamina, s.time, s.stars, s.boat.hp, s.boat.speed].every(Number.isFinite) ||
+      !["foot", "helm", "swim", "air", "car"].includes(p.mode) ||
+      (p.mode === "helm" && p.deck !== -1) ||
+      (p.mode !== "helm" && p.mode !== "foot" && p.deck !== -2) ||
+      !s.enemies.every((e) => finitePoint(e.home)) ||
       s.cars.length !== roadCars.length ||
       s.ships.length !== ships.length ||
       ![s.locker, s.boat.cargo, p.cargo].every(
@@ -46,6 +99,8 @@ export function decode(raw: string | null): Empire | null {
       )
     )
       return null;
+    // Keep inventory and progression even if an optional transition is damaged.
+    if (!s.passage || !validPassage(s.passage)) delete s.passage;
     return s;
   } catch {
     return null;

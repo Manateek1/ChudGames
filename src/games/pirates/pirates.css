@@ -817,11 +817,12 @@ body:has(.pirates) {
     max-width: 61%;
   }
   .pirates .ps-compass {
-    top: 80px;
-    width: 59%;
+    top: 99px;
+    width: 71%;
     font-size: 11px;
   }
   .ps-compass strong {
+    top: 31px;
     font-size: 11px;
   }
   .ps-threat {
@@ -835,7 +836,8 @@ body:has(.pirates) {
   }
   .ps-telemetry {
     font-size: 10px;
-    top: 53px;
+    top: 69px;
+    flex-direction: row;
     gap: 3px;
   }
   .ps-vitals label {
@@ -923,20 +925,51 @@ body:has(.pirates) {
   .ps-start .ps-gold {
     padding: 10px 16px;
   }
-  .ps-touch .ps-threat {
-    top: 40%;
-    left: calc(var(--edge) + clamp(97px, 10.8vw + 15px, 121px));
-    max-width: 24%;
-    padding: 5px 7px;
+  .pirates .ps-goal {
+    max-width: 30%;
+    min-width: 0;
+    padding: 8px 12px 8px 18px;
   }
-  .ps-threat {
-    top: 44%;
+  .ps-goal b {
+    font-size: 13px;
+  }
+  .pirates .ps-compass {
+    top: var(--edge);
+    width: 31%;
     font-size: 11px;
   }
+  .ps-telemetry {
+    top: 48px;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11px;
+  }
+  .ps-threat {
+    top: 72px;
+    left: calc(var(--edge) + clamp(104px, 10.8vw + 22px, 128px));
+    max-width: 22%;
+    font-size: 11px;
+    padding: 5px 7px;
+  }
   .ps-notice {
-    top: 60%;
-    max-width: 57%;
+    top: 49%;
+    font-size: 12px;
+    padding: 6px 9px;
+    max-width: 53%;
     min-height: 25px;
+  }
+  .ps-touch .ps-actions {
+    flex-direction: row;
+    max-width: 55%;
+  }
+  .ps-touch .ps-actions:has(button:nth-child(3)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .ps-touch .ps-actions button {
+    padding: 5px 10px;
+    min-height: 40px;
+    font-size: 12px;
   }
   .ps-vitals,
   .ps-touch .ps-vitals {
@@ -971,7 +1004,16 @@ body:has(.pirates) {
     height: 36px;
   }
 }
-@media (max-width: 600px) and (max-height: 760px) {
+@media (min-width: 601px) and (max-width: 960px) and (min-height: 561px) {
+  .ps-threat {
+    font-size: 11px;
+    max-width: 24%;
+  }
+  .ps-notice {
+    max-width: 44%;
+  }
+}
+@media (max-width: 600px) and (min-height: 561px) and (max-height: 760px) {
   .ps-touch .ps-notice,
   .ps-touch .ps-threat {
     left: calc(var(--edge) + 130px);
@@ -979,10 +1021,29 @@ body:has(.pirates) {
     transform: none;
   }
   .ps-touch .ps-notice {
-    top: 58%;
+    top: 55%;
+    padding: 4px 6px;
   }
   .ps-touch .ps-threat {
-    top: 41%;
+    top: 43%;
+    padding: 4px 6px;
+  }
+}
+@media (max-width: 360px) and (min-height: 561px) {
+  .ps-touch {
+    --edge: 10px;
+  }
+  .ps-touch .ps-vitals {
+    width: 83px;
+  }
+  .ps-touch .ps-distance {
+    font-size: 9px;
+    left: 58%;
+    padding-inline: 3px;
+  }
+  .ps-touch .ps-actions button {
+    padding: 4px 6px;
+    min-height: 39px;
   }
 }
 @media (max-height: 380px) {
@@ -994,5 +1055,10 @@ body:has(.pirates) {
   }
   .ps-touch .ps-vitals {
     bottom: 99px;
+  }
+}
+@media (max-height: 560px), (max-width: 960px) {
+  .ps-exposed {
+    display: none;
   }
 }

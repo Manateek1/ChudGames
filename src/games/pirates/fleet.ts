@@ -1,5 +1,16 @@
 import { contracts, type Empire } from "./empire";
-import { along, bearing, clamp, distance, onLand, wrap, type Pose, type Point } from "./world";
+import {
+  along,
+  bearing,
+  clamp,
+  distance,
+  islands,
+  limits,
+  onLand,
+  wrap,
+  type Pose,
+  type Point,
+} from "./world";
 
 export type Escort = Pose & { active: boolean; support: boolean };
 // Contract travel is derived from the same timestamps as settlement. A reload
@@ -7,6 +18,25 @@ export type Escort = Pose & { active: boolean; support: boolean };
 export function berth(i: number): Escort {
   return { x: 11 + (i % 4) * 7, z: 17 + Math.floor(i / 4) * 11, yaw: 0, active: false, support: false };
 }
+// Pick a station on the same coast as the captain, including on islands.
+// Keep a full boat length between the escort and the world boundary.
+function station(s: Empire, i: number) {
+  const p = s.player;
+  const spread = (i % 2 ? -1 : 1) * (1.7 + Math.floor(i / 2) * 0.65);
+  const isle = islands.find((a) => distance(a, p) < a.r + 4);
+  if (isle) {
+    const arc = ((i % 2 ? -1 : 1) * Math.ceil(i / 2) * 7) / isle.r;
+    return along(isle, bearing(isle, p) + arc, isle.r + 5 + (i % 2) * 2);
+  }
+  const target = p.x < 0 ? { x: 6, z: p.z } : p;
+  for (let j = 0; j < 16; j++) {
+    const q = along(target, s.boat.yaw + spread + (j * Math.PI) / 8, 10 + i * 1.85);
+    if (q.x < limits.right - 4 && q.z > limits.top + 4 && q.z < limits.bottom - 4 && !onLand(q, 4)) return q;
+  }
+  // At a map corner all outward headings can be blocked.
+  return { x: clamp(target.x, 6, limits.right - 4), z: clamp(target.z, limits.top + 4, limits.bottom - 4) };
+}
+
 export function navigate(ships: Escort[], s: Empire, dt: number, now: number) {
   for (let i = 0; i < ships.length; i++) {
     const c = s.fleet[i],
@@ -26,10 +56,7 @@ export function navigate(ships: Escort[], s: Empire, dt: number, now: number) {
       dest = { x: dock.x + (1 - Math.cos(angle)) * east, z: dock.z - Math.sin(angle) * north };
       heading = Math.atan2(Math.sin(angle) * east, Math.cos(angle) * north);
     } else if (support) {
-      const p = s.player;
-      const target = onLand(p) && p.x < 0 ? { x: 6, z: p.z } : p;
-      dest = along(target, s.boat.yaw + (i % 2 ? -1 : 1) * (1.7 + Math.floor(i / 2) * 0.65), 10 + i * 1.85);
-      if (onLand(dest, 2)) dest = { x: 8 + i * 4.5, z: p.z + 12 };
+      dest = station(s, i);
       heading = s.boat.yaw;
     }
     if ((!ship.support && !support) || (!ship.support && support && c.arrives <= now)) {

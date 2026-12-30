@@ -83,7 +83,30 @@ export type Player = Pose & {
   cargo: number[];
   loose: number;
 };
+export type Boarding = {
+  from: Point;
+  y: number;
+  elapsed: number;
+  id: number;
+  offset: Point;
+  steer?: boolean;
+};
+// Optional so v1 captains from before the playtest fixes still load.
+export type Passage = {
+  heading: number;
+  pitch: number;
+  freeLook: number;
+  chosen: number;
+  target: Point | null;
+  jumpSpeed: number;
+  drift: Point;
+  jumpLock: number;
+  climb: Boarding | null;
+  lastHit: number;
+  lastShot: number;
+};
 export type Empire = {
+  passage?: Passage;
   version: 1;
   id: string;
   name: string;
