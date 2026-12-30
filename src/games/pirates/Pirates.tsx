@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, preload } from "react-dom";
+import { textures } from "./textures";
 import { ArrowLeft, ArrowRight, CompassRose, AnchorSimple } from "@phosphor-icons/react";
 import type { GameComponentProps } from "../../types/arcade";
 import { start, level, earned } from "./empire";
@@ -51,6 +52,9 @@ export default function Pirates(props: GameComponentProps) {
   const [name, setName] = useState(existing?.name ?? "");
   const [outfit, choose] = useState(existing?.outfit ?? 0);
   const [help, toggle] = useState(false);
+  if (!game) {
+    for (const url of Object.values(textures)) preload(url, { as: "image" });
+  }
   const play = () => {
     void props.audio.unlock();
     const s = existing ?? start(name, outfit);

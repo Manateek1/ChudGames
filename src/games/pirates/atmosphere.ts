@@ -1,4 +1,5 @@
 import * as T from "three";
+import { textures, imageSource, previewMap } from "./textures";
 
 // The sky and water use the same bearing, horizon colour and cloud motion.
 // The texture covers the hemisphere above the horizon with the sun at (0.48, 0.17).
@@ -25,9 +26,9 @@ export const skyGLSL = `
 `;
 
 export function atmosphere() {
-  const sky = new T.TextureLoader().load("/pirates/monsoon.webp", (map: T.Texture) => {
+  const sky = { value: previewMap("sky") };
+  const cancel = imageSource(textures.sky, (image) => {
     // Crossfade the extreme edges where the panorama closes to the south.
-    const image = map.image as HTMLImageElement;
     const strip = document.createElement("canvas");
     strip.width = image.width;
     strip.height = image.height;
@@ -38,12 +39,13 @@ export function atmosphere() {
       ctx.globalAlpha = (x + 1) / seam;
       ctx.drawImage(image, seam - 1 - x, 0, 1, image.height, image.width - seam + x, 0, 1, image.height);
     }
-    map.image = strip;
-    map.needsUpdate = true;
+    const map = new T.CanvasTexture(strip);
+    map.wrapS = T.RepeatWrapping;
+    map.colorSpace = T.SRGBColorSpace;
+    sky.value.dispose();
+    sky.value = map;
   });
-  sky.wrapS = T.RepeatWrapping;
-  sky.colorSpace = T.SRGBColorSpace;
-  const uniforms = { sky: { value: sky }, sun: { value: sunDirection }, time: { value: 0 } };
+  const uniforms = { sky, sun: { value: sunDirection }, time: { value: 0 } };
   const dome = new T.Mesh(
     new T.SphereGeometry(319, 40, 24),
     new T.ShaderMaterial({
@@ -73,7 +75,14 @@ export function atmosphere() {
   );
   dome.renderOrder = 1000;
   dome.frustumCulled = false;
-  return { dome, sky, uniforms };
+  return {
+    dome,
+    uniforms,
+    disposeSky() {
+      cancel();
+      sky.value.dispose();
+    },
+  };
 }
 
 // A single draw for the circling terns, with independent bank and wing beat.
