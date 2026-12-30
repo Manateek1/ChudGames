@@ -1,7 +1,8 @@
 import * as T from "three";
-import { guardOffset, livingGuards, sightHeight } from "./aim";
+import { guardOffset, livingGuards } from "./aim";
 import { actor } from "./actors";
-import { Motion, RunningPose, launchSpeed } from "./motion";
+import { createChaseCamera } from "./camera";
+import { Motion, RunningPose } from "./motion";
 import { materials, Model, crate, disposeGeometry } from "./geometry";
 import { harbor } from "./harbor";
 import { ocean } from "./ocean";
@@ -18,7 +19,6 @@ import {
   skiff,
   locations,
   distance,
-  solid,
   ships,
   local,
   along,
@@ -43,13 +43,13 @@ export function createView(
     powerPreference: "high-performance",
   });
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(54, 1, 0.055, 355),
-    crosshair = new T.Vector2(),
-    sight = new T.Raycaster();
+    { camera, cameraRay, overhead } = createChaseCamera(v, reduced);
   const quality = new Fidelity(q, touch),
     s = v.s;
   const source = materials(),
     { paint } = source;
+  renderer.localClippingEnabled = true;
+  paint.overhead.clippingPlanes = [overhead];
   const { disposeSky, dome, uniforms } = atmosphere();
   const birds = flock(uniforms.time);
   const mirror = reflections();
@@ -189,14 +189,11 @@ export function createView(
     beam.material = hit ? red : gold;
     slot.until = s.time + 0.087;
   }
-  let tier = -1,
-    width = 0,
-    height = 0,
-    boom = 3.8;
+  let tier = -1;
   const pose = new RunningPose();
   function resize() {
-    width = Math.max(1, canvas.clientWidth);
-    height = Math.max(1, canvas.clientHeight);
+    const width = Math.max(1, canvas.clientWidth),
+      height = Math.max(1, canvas.clientHeight);
     tier = quality.tier;
     const budget = [850000, 1450000, 2500000, 4200000][tier];
     const scale = Math.min(
@@ -229,8 +226,6 @@ export function createView(
     g.position.set(p.x, y, p.z);
     g.rotation.y = -p.yaw;
   };
-  const eye = new T.Vector3(),
-    aim = new T.Vector3();
   function frame(dt: number, firing: boolean) {
     if (tier !== quality.tier) resize();
     if (!warmed) {
@@ -359,96 +354,14 @@ export function createView(
       block.group.visible = d < cityRange[tier];
       if (block.group.visible) for (const piece of block.detail) piece.visible = d < detailRange[tier];
     }
-    dome.position.copy(eye);
+    dome.position.copy(camera.position);
     sun.position.set(p.x + sunDirection.x * 53, 25, p.z + sunDirection.z * 53);
     sun.target.position.set(p.x, 0, p.z);
-    water.update(t, s, eye, tier, reduced);
+    water.update(t, s, camera.position, tier, reduced);
     mirror.render(renderer, scene, camera, tier);
     renderer.render(scene, camera);
   }
 
-  function cameraRay(dt: number) {
-    const p = s.player,
-      driving = p.mode === "car",
-      air = p.mode === "air",
-      helm = p.mode === "helm",
-      swim = p.mode === "swim";
-    const speed = helm ? Math.abs(s.boat.speed) : driving ? Math.abs(s.cars[p.car].speed) : air ? 20 : 0;
-    const yaw = v.heading,
-      sn = Math.sin(yaw),
-      cs = Math.cos(yaw);
-    const wide = width > height,
-      ride = helm || air || driving;
-    const shoulder = ride ? 0 : Math.min(wide ? 1.08 : 0.34, (width / height) * 0.64);
-    const onSkiff =
-      p.mode === "foot" && (p.deck === -1 || (v.jumpSpeed !== 0 && pointOnDeck(s.boat, p, skiff)));
-    const desired = air ? 15 : helm ? 11.6 : driving ? 7.6 : swim || onSkiff ? 4.6 : 3.41;
-    // Let the captain rise in frame, keeping the landing area visible.
-    const lift = v.jumpSpeed ? Math.max(0, 1 - (v.jumpSpeed / launchSpeed) ** 2) : 0;
-    const lookY = p.y + (air ? 4.95 : ride ? 1.65 : swim ? 1.71 : onSkiff ? 1.94 : 1.3) - 0.42 * lift;
-    const angle = clamp(v.pitch + (air ? 0.41 : ride ? 0.171 : 0), -0.21, 1.1);
-    aim.set(p.x + cs * shoulder, lookY, p.z + sn * shoulder);
-    let len = desired;
-    if (!air)
-      for (let i = 0.38; i <= desired; i += 0.25) {
-        const point = { x: aim.x - sn * i, z: aim.z + cs * i };
-        const parked =
-          !driving &&
-          s.cars.some(
-            (car) => car.hp > 0 && distance(car, point) < 2.2 && Math.abs(local(car, point).x) < 1.14,
-          );
-        if (
-          parked ||
-          (distance(s.air, point) < 3 && Math.abs(local(s.air, point).x) < 1.5) ||
-          solid(point, 0.21) ||
-          s.ships.some((a, j) => {
-            if (a.respawn || distance(a, point) > 21) return false;
-            const l = local(a, point),
-              d = ships[j];
-            const cabin = l.z > d.d * 0.15 && l.z < d.d * 0.42 && Math.abs(l.x) < d.w * 0.43;
-            const stacks =
-              d.type !== "yacht" &&
-              l.z < -d.d * 0.088 &&
-              l.z > -d.d * 0.344 &&
-              Math.abs(l.x) < d.w * 0.378 &&
-              Math.abs(l.x) > d.w * 0.08;
-            return (
-              cabin ||
-              stacks ||
-              ((swim || p.deck === -1) &&
-                Math.abs(l.x) < d.w / 2 + 0.22 &&
-                Math.abs(l.z) < d.d / 2 &&
-                aim.y + Math.tan(angle) * i < d.h + 0.42)
-            );
-          })
-        ) {
-          len = Math.max(0.42, i - 0.26);
-          break;
-        }
-      }
-    if (!driving && len < 1.4 && s.cars.some((c) => distance(c, p) < 4)) {
-      len = Math.min(2.3, desired);
-      aim.y += 0.23;
-    }
-    if (air) boom = desired;
-    boom = Math.min(len, boom + (len - boom) * (1 - Math.exp(-dt * 8)));
-    const offset = shoulder * (1 - clamp(boom / 2, 0, 1));
-    aim.x -= cs * offset;
-    aim.z -= sn * offset;
-    // Lift both ends of the camera boom near walls so collisions don't tilt the sight.
-    if (!swim) aim.y += 0.72 * clamp((2.5 - boom) / 1.8, 0, 1);
-    eye.set(aim.x - sn * boom, Math.max(0.36, aim.y + Math.tan(angle) * boom), aim.z + cs * boom);
-    camera.position.copy(eye);
-    camera.lookAt(aim);
-    const fov = (wide ? 53 : 66) + (reduced ? 0 : speed * 0.47);
-    if (Math.abs(fov - camera.fov) > 0.05) {
-      camera.fov += (fov - camera.fov) * Math.min(1, dt * 6);
-      camera.updateProjectionMatrix();
-    }
-    camera.updateMatrixWorld();
-    sight.setFromCamera(crosshair.set(0, 1 - 2 * sightHeight(p.mode)), camera);
-    return sight.ray;
-  }
   // Include mouse motion received since the last frame, without advancing camera smoothing twice.
   v.sight = () => cameraRay(0);
   return {

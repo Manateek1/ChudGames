@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 
 export type Surface =
   | "plain"
+  | "overhead"
   | "timber"
   | "plaster"
   | "stone"
@@ -32,6 +33,7 @@ export function materials() {
     new T.MeshStandardMaterial({ vertexColors: true, roughness, metalness, map });
   const paint: Materials = {
     plain: mat(0.8),
+    overhead: mat(0.87),
     metal: mat(0.48, 0.18, white),
     plaster: mat(0.93, 0, white),
     timber: mat(0.82, 0, white),
@@ -330,7 +332,7 @@ export class Model {
     if (!cylinders.has(k)) cylinders.set(k, new T.CylinderGeometry(r2 / r, 1, 1, n));
     this.add(cylinders.get(k)!, c, x, y, z, r, h, r, rx, ry, rz, s);
   }
-  line(c: number, a: V, b: V, r: number, n = 8) {
+  line(c: number, a: V, b: V, r: number, n = 8, surface: Surface = "plain") {
     const dx = b[0] - a[0],
       dy = b[1] - a[1],
       dz = b[2] - a[2];
@@ -346,6 +348,7 @@ export class Model {
       Math.atan2(dx, dz),
       0,
       n,
+      surface,
     );
   }
   shade(x: number, y: number, z: number, w: number, d: number) {

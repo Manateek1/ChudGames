@@ -6,7 +6,7 @@ import { clearDeck, clearPath, deckDistance, distance, local, ships, world, type
 // clear of the player's model and use exactly the same spot for the HUD and ray.
 export function sightHeight(mode: Player["mode"]) {
   if (mode === "helm" || mode === "car") return 0.3;
-  return 0.38;
+  return mode === "foot" ? 0.4 : 0.38;
 }
 
 export const guardOffset = (width: number, slot: number) => ({

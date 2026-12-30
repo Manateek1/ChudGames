@@ -86,9 +86,9 @@ function building(m: Model, b: Box & { h: number }, seed: number) {
     const y = h * 0.35 + 1,
       length = seed % 2 ? 5.6 : 12.8;
     const offset = z + (seed % 2 ? 2.2 : 0);
-    m.box(color, edge + 1.05, y - 0.21, offset, 2.48, 0.096, length, "cotton", 0, 0, -0.235);
-    m.box(color, edge + 2.22, y - 0.62, offset, 0.085, 0.31, length, "cotton");
-    m.box(cream, edge + 2.272, y - 0.704, offset, 0.015, 0.038, length);
+    m.box(color, edge + 1.05, y - 0.21, offset, 2.48, 0.096, length, "overhead", 0, 0, -0.235);
+    m.box(color, edge + 2.22, y - 0.62, offset, 0.085, 0.31, length, "overhead");
+    m.box(cream, edge + 2.272, y - 0.704, offset, 0.015, 0.038, length, "overhead");
     for (const side of [-1, 1]) {
       m.tube(
         wood,
@@ -106,7 +106,7 @@ function building(m: Model, b: Box & { h: number }, seed: number) {
         2.45,
         0.09,
         0.079,
-        "timber",
+        "overhead",
         0,
         0,
         -0.236,
@@ -190,8 +190,8 @@ function stall(m: Model, x: number, z: number, i: number) {
     for (const b of [-1, 1]) m.tube(wood, x + 1.35 * a, 2.34, z + 1.75 * b, 0.059, 2.68);
   for (let k = 0; k < 11; k++) {
     const color = k % 4 === 0 ? cream : c;
-    m.box(color, x, 3.68, z - 2 + k * 0.4, 3.6, 0.085, 0.4, "plain", 0, 0, -0.13);
-    m.box(color, x + 1.78, 3.3, z - 2 + k * 0.4, 0.09, 0.34, 0.4);
+    m.box(color, x, 3.68, z - 2 + k * 0.4, 3.6, 0.085, 0.4, "overhead", 0, 0, -0.13);
+    m.box(color, x + 1.78, 3.3, z - 2 + k * 0.4, 0.09, 0.34, 0.4, "overhead");
   }
   m.box(0xb57549, x + 0.2, 1.47, z, 1.28, 0.94, 3.55, "timber");
   m.box(wood, x + 0.2, 1.98, z, 1.42, 0.12, 3.72);
