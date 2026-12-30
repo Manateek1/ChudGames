@@ -150,7 +150,7 @@ export function speedboat(paint: Materials, escort = false) {
     m.line(steel, [x, 0.51, -1.24], [0, 0.51, -3.87], 0.036);
     m.line(steel, [x, 0.29, 2.66], [x * 0.85, 1.93, 1.53], 0.063);
     m.line(steel, [x, 0.29, 1.13], [x * 0.85, 1.93, 1.53], 0.055);
-    m.line(steel, [x, 1.94, 1.53], [0, 1.94, 1.53], 0.055);
+    m.line(steel, [x, 1.94, 1.53], [0, 1.94, 1.53], 0.055, 8, "overhead");
     m.tube(sign < 0 ? 0xd53d22 : 0x64ae83, x * 0.79, 2, 1.55, 0.071, 0.108);
     const motor = sign * 0.74;
     m.box(ink, motor, -0.51, 4.1, 0.51, 1.25, 0.53);

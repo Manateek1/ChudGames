@@ -57,7 +57,7 @@ export function Hud({ game, showFps }: { game: Session; showFps: boolean }) {
         <i />
       </div>
       {!v.panel && (
-        <div className={"ps-hud" + (touch ? " ps-touch" : "")}>
+        <div className={"ps-hud" + (touch ? " ps-touch" : "")} data-mode={p.mode}>
           {s.time - v.lastHit < 0.38 && <div className="ps-damage" />}
           <button className="ps-goal" onClick={() => game.show("Jobs")}>
             <small>{goal.detail}</small>

@@ -958,6 +958,13 @@ body:has(.pirates) {
     max-width: 53%;
     min-height: 25px;
   }
+  .ps-hud[data-mode="foot"] .ps-notice {
+    top: 68px;
+  }
+  .ps-hud[data-mode="foot"]:has(.ps-threat) .ps-notice {
+    left: 60%;
+    max-width: 34%;
+  }
   .ps-touch .ps-actions {
     flex-direction: row;
     max-width: 55%;
@@ -1027,6 +1034,15 @@ body:has(.pirates) {
   .ps-touch .ps-threat {
     top: 43%;
     padding: 4px 6px;
+  }
+}
+@media (max-width: 600px) and (min-height: 561px) {
+  .ps-hud[data-mode="foot"] .ps-notice {
+    top: 156px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 86%;
+    min-height: 28px;
   }
 }
 @media (max-width: 360px) and (min-height: 561px) {
