@@ -37,7 +37,7 @@ export function createView(
     s = v.s;
   const source = materials(),
     { paint } = source;
-  const { sky, dome, uniforms } = atmosphere();
+  const { disposeSky, dome, uniforms } = atmosphere();
   const birds = flock(uniforms.time);
   const mirror = reflections();
   renderer.setClearColor(0, 0);
@@ -431,7 +431,7 @@ export function createView(
       disposeGeometry(scene);
       for (const g of sailors) disposeGeometry(g);
       disposeGeometry(escort);
-      sky.dispose();
+      disposeSky();
       dome.material.dispose();
       banner.dispose();
       birds.material.dispose();

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { textures, imageSource, previewMap } from "./textures";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 export type Surface =
@@ -35,10 +36,10 @@ export function materials() {
     plaster: mat(0.93, 0, white),
     timber: mat(0.82, 0, white),
     stone: mat(0.95, 0, white),
-    leaf: mat(0.75),
+    leaf: mat(0.75, 0, previewMap("palms")),
     glass: mat(0.15, 0.32),
     chrome: mat(0.24, 0.56),
-    facade: mat(0.96, 0, new T.TextureLoader().load("/pirates/facades.webp")),
+    facade: mat(0.96, 0, previewMap("walls")),
     cotton: mat(0.96, 0, white),
     woven: mat(0.88, 0, white),
     leather: mat(0.69, 0, white),
@@ -63,9 +64,21 @@ export function materials() {
   paint.leaf.alphaTest = 0.48;
   paint.glass.transparent = true;
   paint.glass.opacity = 0.54;
-  const facade = paint.facade.map!;
-  facade.colorSpace = T.SRGBColorSpace;
-  facade.anisotropy = 8;
+  const cancel: (() => void)[] = [];
+  function loadMap(material: T.MeshStandardMaterial, url: string, anisotropy: number) {
+    cancel.push(
+      imageSource(url, (image) => {
+        const map = new T.Texture(image);
+        map.colorSpace = T.SRGBColorSpace;
+        map.anisotropy = anisotropy;
+        map.needsUpdate = true;
+        material.map?.dispose();
+        material.map = map;
+      }),
+    );
+  }
+  loadMap(paint.facade, textures.walls, 8);
+  loadMap(paint.leaf, textures.palms, 1);
   const badge = document.createElement("canvas");
   badge.width = 512;
   badge.height = 128;
@@ -103,13 +116,10 @@ export function materials() {
       );
     };
   }
-  const atlases: HTMLImageElement[] = [];
   const load = (url: string, maps: Surface[]) => {
     for (const id of maps)
       if (id === "cotton" || id === "timber" || id === "stone") paint[id].bumpMap = white;
-    const image = new Image();
-    atlases.push(image);
-    image.onload = () => {
+    const ready = (image: HTMLImageElement) => {
       const size = image.width / 2;
       maps.forEach((id, i) => {
         const c = document.createElement("canvas");
@@ -138,17 +148,14 @@ export function materials() {
         paint[id].needsUpdate = true;
       });
     };
-    image.src = url;
+    cancel.push(imageSource(url, ready));
   };
-  load("/pirates/surface.webp", ["timber", "plaster", "stone", "metal"]);
-  load("/pirates/weaves.webp", ["cotton", "enamel", "woven", "leather"]);
-  const palm = new T.TextureLoader().load("/pirates/palm.webp");
-  palm.colorSpace = T.SRGBColorSpace;
-  paint.leaf.map = palm;
+  load(textures.surfaces, ["timber", "plaster", "stone", "metal"]);
+  load(textures.clothes, ["cotton", "enamel", "woven", "leather"]);
   return {
     paint,
     dispose: () => {
-      for (const image of atlases) image.onload = null;
+      for (const stop of cancel) stop();
       white.dispose();
       for (const m of Object.values(paint)) {
         m.map?.dispose();
