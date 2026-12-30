@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { radarMark, radarRange } from "./navigation";
 import { attitude, seaHeight } from "./swell";
-import { distance, bearing, startBoat } from "./world";
+import { distance, bearing, playerStart, startBoat } from "./world";
 import { Fidelity } from "./quality";
 import { deckHeight } from "./simulation";
 
@@ -74,5 +74,14 @@ describe("navigation display", () => {
   it("leaves normal targets in place and avoids division by zero at arrival", () => {
     expect(radarMark(p, p, 45)).toMatchObject({ ...p, outside: false, meters: 0 });
     expect(radarMark(p, { x: 12, z: 26 }, 45)).toMatchObject({ x: 12, z: 26, outside: false });
+  });
+  it("keeps the skiff pin clear of the player arrow at spawn without changing the bearing or distance", () => {
+    const range = radarRange("foot", 0);
+    const pin = radarMark(playerStart, startBoat, range);
+    // The radius-100 dial needs 12 units for the arrow and 12 for the outlined pin.
+    expect((100 * distance(pin, playerStart)) / range).toBeGreaterThan(24);
+    expect(pin.outside).toBe(false);
+    expect(pin.meters).toBeCloseTo(distance(playerStart, startBoat));
+    expect(bearing(playerStart, pin)).toBeCloseTo(bearing(playerStart, startBoat));
   });
 });

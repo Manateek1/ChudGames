@@ -3,6 +3,7 @@ import { CanvasTexture, SRGBColorSpace } from "three";
 // These requests start on the captain screen. Gameplay must also work if a
 // player sets sail immediately, or if an individual image never arrives.
 export const textures = {
+  coast: "/pirates/coast.webp",
   sky: "/pirates/monsoon.webp",
   walls: "/pirates/facades.webp",
   palms: "/pirates/palm.webp",

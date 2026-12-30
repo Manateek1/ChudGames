@@ -361,7 +361,7 @@ body:has(.pirates) {
   position: absolute;
   bottom: var(--edge);
   left: var(--edge);
-  width: clamp(142px, 13.3vw, 202px);
+  width: clamp(150px, 14.4vw, 224px);
 }
 .ps-vitals button {
   width: 100%;
@@ -372,8 +372,8 @@ body:has(.pirates) {
   overflow: visible;
   background: #082e3a;
   box-shadow:
-    0 4px 16px #04131666,
-    0 0 0 1px #ffe8b68c;
+    0 3px 14px #04131685,
+    0 0 0 1px #ffffeb9e;
 }
 .ps-radar {
   border-radius: 50%;
@@ -566,7 +566,7 @@ body:has(.pirates) {
 }
 .ps-touch .ps-vitals {
   bottom: calc(var(--edge) + clamp(105px, 15.5vw, 150px));
-  width: clamp(112px, 12vw, 142px);
+  width: clamp(118px, 12vw, 148px);
 }
 .ps-touch .ps-distance {
   padding: 2px 5px;
@@ -717,9 +717,12 @@ body:has(.pirates) {
   display: flex;
   gap: 12px;
 }
+.ps-dialog:has(.ps-chart) {
+  width: min(880px, 100%);
+}
 .ps-chart {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: 1.6fr minmax(230px, 1fr);
   gap: 15px;
 }
 .ps-chart button {

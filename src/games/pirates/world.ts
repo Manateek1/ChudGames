@@ -166,6 +166,8 @@ export const startBoat = { x: 3.05, z: -3.6, yaw: 0 };
 export const skiff = { w: 3.8, d: 8, h: 0.9 };
 export const helm = { x: -0.65, z: -0.35 };
 export const playerStart = { x: -0.55, z: 1.39, yaw: 0.17 };
+const carColors = [0xece6d1, 0x2d546b, 0x913831, 0xa7875c];
+export const carColor = (i: number) => carColors[i % carColors.length];
 export const roadCars = [
   [-18, 5],
   [-18, -39],
